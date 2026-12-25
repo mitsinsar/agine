@@ -1,0 +1,20 @@
+{
+  "name": "XYZ",
+  "version": 1,
+  "triangle_budget": 5000,
+  "metals": ["steel", "steel_dark", "gold"],
+  "palette": {
+    "skin": "E0A177", "skin_dark": "C27F58", "steel": "A9B4C2", "steel_dark": "66727F", "gold": "E2AE45",
+    "leather": "8A5230", "leather_dark": "55321F", "cloth_blue": "2F5D9B", "cloth_navy": "24395E", "cloth_red": "B63A32",
+    "cloth_cream": "DCCBA6", "cloth_purple": "6B4A86", "wood": "9A6A3C", "hair_grey": "C9C6BE", "bone": "D9D2BD",
+    "goblin_green": "7C9A4E", "ink": "231F26"
+  },
+  "motion": { "stride": 1.0, "bounce": 1.0, "lean": 1.0 },
+  "rules": [
+    "Chunky, friendly, slightly toy-like. Big head, big hands, big boots.",
+    "Build from few large shapes. Every shape should be readable from across a room.",
+    "Cut corners instead of sharp boxes. No thin spikes, wires or tiny details.",
+    "Two or three main colors per character, plus skin and one small gold or red accent.",
+    "Calm, simple faces: dark block eyes, thick brows, wedge nose, no mouth unless it matters."
+  ]
+}
