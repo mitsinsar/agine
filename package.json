@@ -1,0 +1,26 @@
+{
+  "name": "agine",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "test:blender": "blender -b --factory-startup --python-exit-code 1 -P blender/tests/run.py",
+    "typecheck": "tsc --noEmit",
+    "generate": "tsx src/generate.ts",
+    "gallery": "tsx src/gallery.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "three": "^0.188.0"
+  }
+}
