@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { requireBlender } from "./blender.ts";
 import { runJob } from "./job.ts";
 import { home, ROOT } from "./paths.ts";
 
@@ -14,8 +15,11 @@ const description = positionals.join(" "), presetDir = join(ROOT, "presets", val
 if (!description.trim()) fail('Describe the character, for example: npm run generate -- "old blacksmith with a huge hammer"');
 if (!/^[a-z0-9_-]+$/i.test(values.preset) || !existsSync(join(presetDir, "preset.json"))) fail(`There is no preset called "${values.preset}".`);
 
+try { requireBlender(); } catch (e) { fail((e as Error).message); }
+for (const s of [process.stdout, process.stderr]) s.on("error", () => { /* the terminal was closed */ });
+
 const stop = new AbortController(), start = Date.now();
-for (const s of ["SIGINT", "SIGTERM"] as const) process.on(s, () => stop.abort());
+for (const s of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(s, () => stop.abort());
 const clock = () => { const s = Math.round((Date.now() - start) / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 
 const job = await runJob({ description, presetDir, home: home(), signal: stop.signal, onStep: (s) => console.log(`[${clock()}] ${s}`) });

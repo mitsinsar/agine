@@ -21,7 +21,7 @@ test("runs locked down in the job folder and returns the answer", async () => {
   const seen: string[] = [];
   const r = await runClaude({ cwd, prompt: "hi", onText: (t) => seen.push(t) });
   expect(r).toEqual({ sessionId: "s-1", text: "Done.", costUsd: 0.25 });
-  expect(calls()[0]).toEqual({ args: LOCKED, input: "hi", cwd });
+  expect(calls()[0]).toMatchObject({ args: LOCKED, input: "hi", cwd });
   expect(seen).toEqual(["Designing the beard."]);
 });
 

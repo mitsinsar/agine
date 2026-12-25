@@ -25,36 +25,47 @@ export async function buildAndInspect(o: BuildOptions): Promise<BuildResult> {
   mkdirSync(o.outDir, { recursive: true });
   const out = realpathSync(o.outDir), preset = realpathSync(o.presetDir), blend = join(out, "character.blend");
   copyFileSync(join(o.jobDir, "character.py"), join(out, "character.py"));
-  for (const old of ["character.blend", "report.json"]) rmSync(join(out, old), { force: true });
-
+  
   const steps = [
-    { args: ["-P", join(KIT, "build.py"), "--", out, preset], makes: blend },
-    { args: ["--disable-autoexec", "-P", join(KIT, "inspect_blend.py"), "--", blend, out, preset], makes: join(out, "report.json") },
+    { name: "build", args: ["-P", join(KIT, "build.py"), "--", out, preset], makes: blend },
+    { name: "inspect", args: ["--disable-autoexec", "-P", join(KIT, "inspect_blend.py"), "--", blend, out, preset], makes: join(out, "report.json") },
   ];
   for (const step of steps) {
-    const error = await blender(step.args, out, preset, o);
+    rmSync(step.makes, { force: true, recursive: true });          // also anything the generated code may have put there
+    const error = await blender(step.name, step.args, out, preset, o);
     if (error) return { ok: false, error };
     if (!existsSync(step.makes)) return { ok: false, error: { type: "Crash", message: "Blender stopped before it finished" } };
   }
   return { ok: true, dir: out, report: JSON.parse(readFileSync(join(out, "report.json"), "utf8")) };
 }
 
-async function blender(args: string[], out: string, preset: string, o: BuildOptions): Promise<BuildError | undefined> {
+/** Says what to do when Blender is not there. Call it before spending anything on a job. */
+export function requireBlender() {
+  if (!existsSync(program())) throw new Error(`Blender was not found at ${program()}. Install Blender 5.2 from blender.org, or set AGINE_BLENDER to where it is.`);
+}
+const program = () => process.env.AGINE_BLENDER ?? BLENDER;
+
+function parse(text: string): BuildError | undefined {
+  try {
+    const e = JSON.parse(text);
+    if (typeof e?.type === "string" && typeof e.message === "string") return { type: e.type, message: e.message, ...(typeof e.line === "number" ? { line: e.line } : {}) };
+  } catch { /* the script printed something that only looks like an error line */ }
+}
+
+async function blender(step: string, args: string[], out: string, preset: string, o: BuildOptions): Promise<BuildError | undefined> {
+  let line: string | undefined;
   const temp = join(out, ".tmp"), timeoutMs = o.timeoutMs ?? 120_000;
   mkdirSync(temp, { recursive: true });
-  const program = realpathSync(process.env.AGINE_BLENDER ?? BLENDER);
-  const params = { BLENDER: program, HOME: realpathSync(homedir()), JOB: out, KIT: realpathSync(KIT), PRESET: preset };
+  const file = realpathSync(program());
+  const params = { STEP: step, BLENDER: file, HOME: realpathSync(homedir()), JOB: out, KIT: realpathSync(KIT), PRESET: preset };
   try {
     const r = await runProcess("/usr/bin/sandbox-exec", [
       ...Object.entries(params).flatMap(([k, v]) => ["-D", `${k}=${v}`]), "-f", join(ROOT, "src/sandbox.sb"),
-      program, "-b", "--factory-startup", ...args,
-    ], { cwd: out, env: { ...process.env, TMPDIR: temp }, timeoutMs, signal: o.signal });
+      file, "-b", "--factory-startup", ...args,
+    ], { cwd: out, env: { ...process.env, TMPDIR: temp }, timeoutMs, signal: o.signal, onLine: (l) => { if (l.startsWith(MARK)) line ??= l; } });
     if (r.timedOut) return { type: "Timeout", message: `not finished after ${timeoutMs / 1000} seconds. Look for an endless loop or far too many shapes` };
-    const line = r.stdout.split("\n").find((l) => l.startsWith(MARK));
-    if (line) {
-      const e = JSON.parse(line.slice(MARK.length));
-      return { type: e.type, message: e.message, ...(e.line ? { line: e.line } : {}) };
-    }
+    const said = line && parse(line.slice(MARK.length));
+    if (said) return said;
     if (r.code !== 0) return { type: "Crash", message: `Blender stopped with code ${r.code}. ${r.stderr.trim().split("\n").slice(-3).join(" ")}`.trim() };
   } finally {
     rmSync(temp, { recursive: true, force: true });

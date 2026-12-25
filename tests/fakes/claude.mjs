@@ -3,7 +3,7 @@
 import { appendFileSync } from "node:fs";
 let input = "";
 for await (const d of process.stdin) input += d;
-appendFileSync(process.env.FAKE_LOG, JSON.stringify({ args: process.argv.slice(2), input, cwd: process.cwd() }) + "\n");
+appendFileSync(process.env.FAKE_LOG, JSON.stringify({ args: process.argv.slice(2), input, cwd: process.cwd(), pid: process.pid }) + "\n");
 const say = (o) => console.log(JSON.stringify(o));
 const result = (o) => say({ type: "result", subtype: "success", is_error: false, session_id: "s-1", total_cost_usd: 0.25, result: "Done.", ...o });
 const problem = (error, text) => {

@@ -7,7 +7,7 @@ const CLIPS: [string, string][] = [
   ["still", "Still"], ["idle", "Idle"], ["walk", "Walk"], ["run", "Run"], ["own", "Own attack"],
   ["attack_one_handed", "One-handed"], ["attack_heavy", "Heavy"], ["attack_bow", "Bow"], ["attack_unarmed", "Unarmed"],
 ];
-const SPACING = 2.1, VIEW = 18;
+const SPACING = 1.75, VIEW = 18;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = document.querySelector("canvas")!;
 
@@ -83,7 +83,7 @@ function cards() {
     add("p", e.description);
     if (e.problems.length) for (const p of e.problems) add("p", p, "problem");
     else add("p", "Every check passed");
-    add("p", `${e.rounds} rounds, ${e.minutes} min, $${e.cost.toFixed(2)}. ${e.triangles} triangles, ${e.height.toFixed(2)} m tall.`, "facts");
+    add("p", `${e.rounds} ${e.rounds === 1 ? "round" : "rounds"}, ${e.minutes} min, $${e.cost.toFixed(2)}. ${e.triangles} triangles, ${e.height.toFixed(2)} m tall.`, "facts");
     add("button", "Look closer").onclick = () => setFocus(focus === i ? -1 : i);
     $("cards").append(card);
   });

@@ -68,3 +68,39 @@ it.concurrent("aborting stops Blender quickly", async ({ job, expect }) => {
   expect(Date.now() - start).toBeLessThan(4500);
   expect(job.leftovers()).toBe("");
 });
+
+const OPEN_APP = `
+import ctypes, os, stat
+here = os.getcwd()
+os.makedirs(here + "/P.app/Contents/MacOS")
+open(here + "/P.app/Contents/Info.plist", "w").write('<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>p</string><key>CFBundleIdentifier</key><string>test.agine.p</string><key>LSUIElement</key><true/></dict></plist>')
+run = here + "/P.app/Contents/MacOS/p"
+open(run, "w").write("#!/bin/sh\\ntrue\\n"); os.chmod(run, 0o755)
+cf = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+ls = ctypes.CDLL("/System/Library/Frameworks/CoreServices.framework/CoreServices")
+cf.CFURLCreateFromFileSystemRepresentation.restype = ctypes.c_void_p
+path = (here + "/P.app").encode()
+url = cf.CFURLCreateFromFileSystemRepresentation(None, path, ctypes.c_long(len(path)), True)
+ls.LSOpenCFURLRef.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+raise RuntimeError("opened" if ls.LSOpenCFURLRef(url, None) == 0 else "refused")
+`;
+it.concurrent("generated code cannot open an app, start a second process or signal others", async ({ job, expect }) => {
+  expect(await job.message(OPEN_APP)).toBe("RuntimeError: refused");
+  expect(await job.message("import os\nif os.fork() == 0: os._exit(0)")).toMatch(/PermissionError/);
+  // no system services, so no clipboard, keychain or background jobs either
+  expect(await job.message(`import ctypes
+lib = ctypes.CDLL(None); found = ctypes.c_uint()
+port = ctypes.c_uint.in_dll(lib, "bootstrap_port")
+raise RuntimeError("reached" if lib.bootstrap_look_up(port, b"com.apple.pasteboard.1", ctypes.byref(found)) == 0 else "refused")`)).toBe("RuntimeError: refused");
+  expect(await job.message("import os; os.kill(os.getppid(), 0)")).toMatch(/PermissionError/);
+});
+
+it.concurrent("a script that prints forever is stopped like any other", async ({ job, expect }) => {
+  const r = await job.run(`while True: print("x" * 100000)`, { timeoutMs: 15_000 });
+  expect(r).toMatchObject({ ok: false, error: { type: "Timeout" } });
+  expect(job.leftovers()).toBe("");
+});
+
+it.concurrent("a script that prints a broken error line is a crash, not the end of the job", async ({ job, expect }) => {
+  expect(await job.run(`print("AGINE_ERROR oops", flush=True); import os; os._exit(1)`)).toMatchObject({ ok: false, error: { type: "Crash" } });
+});

@@ -2,6 +2,14 @@
 (allow default)
 (deny network*)
 (deny process-exec*)
+(deny process-fork)
+(deny signal (target others))
+; macOS starts apps and jobs on request, outside this sandbox
+(deny lsopen)
+(deny appleevent-send)
+(deny job-creation)
+; generated code gets no system services; the app's own step needs them to reach the graphics card
+(if (equal? (param "STEP") "build") (deny mach-lookup))
 (allow process-exec (literal (param "BLENDER")))
 (deny file-write*)
 (deny file-read-data (subpath (param "HOME")))
