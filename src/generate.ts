@@ -1,0 +1,30 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+import { runJob } from "./job.ts";
+import { home, ROOT } from "./paths.ts";
+
+const ENDINGS = {
+  running: "", done: "Done. Every check passed.", done_with_problems: "Finished, but some problems are left.",
+  failed: "It did not work.", interrupted: "Stopped.", paused: "Paused.",
+};
+
+const { values, positionals } = parseArgs({ allowPositionals: true, options: { preset: { type: "string", default: "xyz" } } });
+const description = positionals.join(" "), presetDir = join(ROOT, "presets", values.preset);
+if (!description.trim()) fail('Describe the character, for example: npm run generate -- "old blacksmith with a huge hammer"');
+if (!/^[a-z0-9_-]+$/i.test(values.preset) || !existsSync(join(presetDir, "preset.json"))) fail(`There is no preset called "${values.preset}".`);
+
+const stop = new AbortController(), start = Date.now();
+for (const s of ["SIGINT", "SIGTERM"] as const) process.on(s, () => stop.abort());
+const clock = () => { const s = Math.round((Date.now() - start) / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+
+const job = await runJob({ description, presetDir, home: home(), signal: stop.signal, onStep: (s) => console.log(`[${clock()}] ${s}`) });
+const dir = join(home(), "jobs", job.id), round = job.rounds.find((r) => r.n === job.bestRound);
+console.log(`\n${ENDINGS[job.status]}${job.message ? ` ${job.message}` : ""}`);
+if (round) for (const f of round.failed) console.log(`- ${f.detail}`);
+console.log(`Character: ${round ? join(dir, "rounds", String(round.n)) : "none"}`);
+console.log(`Job folder: ${dir}`);
+console.log(`Rounds: ${job.rounds.length}. Time: ${clock()}. Cost at API prices: $${job.costUsd.toFixed(2)}`);
+process.exitCode = job.status === "done" ? 0 : 1;
+
+function fail(message: string): never { console.error(message); process.exit(2); }

@@ -6,6 +6,7 @@ export class ClaudeError extends Error {
   constructor(problem: ClaudeProblem, message: string) { super(message); this.problem = problem; }
 }
 export type ClaudeOptions = { cwd: string; prompt: string; sessionId?: string; signal?: AbortSignal; onText?: (text: string) => void };
+/** costUsd covers the whole conversation so far, including the turns before a resume. */
 export type ClaudeAnswer = { sessionId: string; text: string; costUsd: number };
 
 type Event = {

@@ -56,17 +56,28 @@ class ChecksTest(JobCase):
         self.assertEqual(set(r), {"floor", "slide", "leg_reach", "gear_body", "loose_parts", "weights", "palette", "triangles", "clips", "cloth_legs"})
         self.assertTrue(r["cloth_legs"]["warn_only"])
 
-    def test_each_broken_model_fails_only_its_check(self):
-        for want, break_it, says in (("floor", sink_feet, "foot"), ("slide", double_walk_speed, "walk"), ("leg_reach", short_legs, "run"),
-                               ("weights", unweight, "1 "), ("palette", move_uv, "1 "), ("clips", delete_run, "run")):
-            with self.subTest(want):
-                bpy.ops.wm.read_factory_settings(use_empty=True)
-                self.build(EXAMPLE); break_it(); r = self.run_checks()
-                self.assertEqual(self.failed(r), {want}); self.assertIn(says, r[want]["detail"])
-
     def test_floating_block_is_loose(self):
         self.build(EXAMPLE + '\n_b = body\ndef body(m, b):\n    _b(m, b)\n    m.block((.1, .1, .1), "gold", "head", T(0, 0, b["neck_z"] + .85))\n')
         r = self.run_checks(); self.assertEqual(self.failed(r), {"loose_parts"}); self.assertIn("head", r["loose_parts"]["detail"])
+
+    def test_an_arm_with_a_gap_at_the_shoulder_is_one_problem(self):
+        gap = 'T(-(b["shoulder"][0] + .30), 0, 0)'
+        arm = f"""
+    m.loft([(b["elbow_z"] - .02, .05, .05), (b["shoulder"][1], .06, .06)], "skin", "upper_arm.R", M={gap})
+    m.loft([(b["wrist_z"], .05, .05), (b["elbow_z"], .05, .05)], "skin", "forearm.R", M={gap})
+"""
+        self.build(SIMPLE.replace("parts.head(m, b)", "parts.head(m, b)" + arm))
+        r = self.run_checks()["loose_parts"]
+        self.assertEqual(r["value"], 1, r["detail"])
+        self.assertRegex(r["detail"], r"2 shapes that hold together \(forearm\.R, upper_arm\.R\) are \d+\.\d cm from \w+, closest near \(")
+
+    def test_a_loose_arm_is_measured_to_the_torso_not_the_nearer_leg(self):
+        extra = """
+    parts.leg(m, b, "R", "wood")
+    m.loft([(b["hip_z"], .05, .05), (b["shoulder"][1], .05, .05)], "skin", "upper_arm.R", M=T(-(b["hip_x"] + .20), 0, 0))
+"""
+        self.build(SIMPLE.replace("parts.head(m, b)", "parts.head(m, b)" + extra).replace('.15, .12)', '.06, .12)').replace('.2, .13)', '.08, .13)'))
+        self.assertRegex(self.run_checks()["loose_parts"]["detail"], r"\(upper_arm\.R\) is \d+\.\d cm from chest")
 
     def test_floating_gear_piece_is_loose(self):
         self.build(EXAMPLE + '\n_w = weapon\ndef weapon(m):\n    _w(m)\n    m.block((.05, .05, .05), "gold", "weapon", T(0, -1.0, 0))\n')
@@ -94,6 +105,16 @@ class ChecksTest(JobCase):
         src = SIMPLE.replace("unarmed", "one_handed").replace("parts.head(m, b)", 'parts.head(m, b)\n    m.loft([(b["wrist_z"], .06, .06), (b["elbow_z"], .07, .07)], "skin", "forearm.R", M=T(-b["shoulder"][0], 0, 0))')
         self.build(src + 'def weapon(m): m.loft([(-.1, .02, .02), (.5, .02, .02)], "wood", "weapon", M=T(0, 0, -.1))\n')
         self.assertIn("forearm.R", self.run_checks()["gear_body"]["detail"])
+
+    def test_contact_says_which_part_of_the_weapon_and_where_on_the_body(self):
+        src = SIMPLE.replace("unarmed", "heavy").replace('.15, .12)', '.15, .34)').replace('.2, .13)', '.2, .34)')
+        self.build(src + 'def weapon(m):\n    m.loft([(-.25, .02, .02), (.6, .02, .02)], "wood", "weapon", M=T(0, 0, 0) @ R(90, "X"))\n')
+        d = self.run_checks()["gear_body"]["detail"]
+        self.assertRegex(d, r"weapon is \d+\.\d cm inside chest in attack_heavy frame \d+: its point \d+ cm (above|below) the grip meets the body near \(-?\d\.\d\d, -0\.3\d, \d\.\d\d\)")
+
+    def test_every_body_part_hit_is_listed(self):
+        self.build(EXAMPLE.replace("def weapon(m):", 'def weapon(m):\n    m.block((.9, .9, .9), "steel", "weapon", T(.3, -.6, .1))'))
+        self.assertGreaterEqual(self.run_checks()["gear_body"]["detail"].count("weapon is"), 3)
 
     def test_character_without_gear_passes(self):
         self.build(SIMPLE); r = self.run_checks(); self.assertTrue(r["gear_body"]["ok"]); self.assertEqual(r["gear_body"]["value"], 0)

@@ -52,7 +52,7 @@ There is no shared torso, arm, hair or clothing: those make the character, so de
 
 Gear has its own space with the grip at the origin. Draw it upright, grip at z = 0, business end up, and lay it down with `M=G` where `G = R(90, "X")`, as in the example. Color and bone rules are the same.
 - One-handed: handle about .1 below the grip. Total length .5 to 1.0.
-- Heavy: the left hand holds .18 below the grip, so the handle must reach at least .24 below it. Handle radius .02 to .03.
+- Heavy: the left hand holds .18 below the grip, so the handle must reach .24 below it, and no further: the end swings close to the belly. Keep the front of the torso and anything worn on it within .22 of the center (y > -.22) from the hips to the chest. Handle radius .02 to .03.
 - Bow: limbs up and down, .9 to 1.1 long in total. Drawn upright, the string side is +Y, about .15 from the grip. No arrow.
 - Shield: center of the left forearm is the origin and it faces outward, +X. Keep its back at least .12 out, with a strap reaching in to touch the arm.
 
@@ -68,6 +68,7 @@ Gear has its own space with the grip at the origin. Draw it upright, grip at z =
 
 - Every shape must overlap something connected to the body. Sink shapes about 1 cm into each other; gaps look broken.
 - Gear must not pass through the body in idle, walk, run or its attack. Hands that hold it are exempt.
+  The report says which point of the weapon touches, and where on the body in rest pose. If the point is below the grip, the handle end is the problem: shorten it or flatten the body there. Tilting or shrinking the business end does not help. If the point is above the grip, tilt the weapon or make that end smaller.
 - Feet stay on the floor, clips are complete, colors come from the palette.
 - At most 5,000 triangles with gear. The example uses about 3,500.
 

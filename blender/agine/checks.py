@@ -127,7 +127,8 @@ def _motion_checks(c):
     gear_trees = {n: [(p.tree(), p.points.min(0), p.points.max(0)) for p in parts] for n, parts in c.gear_parts.items()}
     speeds = c.rig["speeds"].to_dict()
 
-    low, hit = (0, ""), (0, "")
+    low, hits = (0, ""), {}
+    along = np.array(c.rig.data.bones["weapon"].matrix_local)[:3, 1]        # from the grip toward the business end
     low_frames, hit_frames, slips = {}, {}, {"walk": [], "run": []}
     crossed = total = 0
     for clip in CLIPS:
@@ -160,29 +161,40 @@ def _motion_checks(c):
                         if part.bone in exempt[n]: continue
                         mine = pts[c.body_index[i]]
                         reach = held
-                        local = _move(back, mine)
+                        local = local_all = _move(back, mine)
                         if n == "weapon" and part.bone in wrists:
                             reach = held[np.linalg.norm(gear_samples[n] - grip, axis=1) > wrist]
                             local = local[np.linalg.norm(local - grip, axis=1) > wrist]
-                        near = reach[((reach > mine.min(0)) & (reach < mine.max(0))).all(1)]
-                        found = 0
-                        if len(near):
+                        inside = ((reach > mine.min(0)) & (reach < mine.max(0))).all(1)
+                        found = (0, None)                       # depth, and the deepest point in the gear's own space
+                        if inside.any():
                             tree = part.tree(mine)
-                            found = max(_inside(tree, p) for p in near)
+                            for p in reach[inside]:
+                                depth = _inside(tree, p)
+                                if depth > found[0]: found = (depth, _move(back, p[None])[0])
                         for tree, lo, hi in gear_trees[n]:
-                            for p in local[((local > lo) & (local < hi)).all(1)]: found = max(found, _inside(tree, p))
-                        found *= CM
-                        worst = max(worst, found)
-                        if found > hit[0]: hit = (found, f"{n} is {found:.1f} cm inside {part.bone}, worst in {clip} frame {f}")
+                            for p in local[((local > lo) & (local < hi)).all(1)]:
+                                depth = _inside(tree, p)
+                                if depth > found[0]: found = (depth, p)
+                        depth, p = found[0] * CM, found[1]
+                        worst = max(worst, depth)
+                        if depth > hits.get((n, part.bone), (0,))[0]:
+                            at = c.points[c.body_index[i]][np.linalg.norm(local_all - p, axis=1).argmin()]
+                            up = round(float((p - grip) @ along) * CM)
+                            what = f"its point {abs(up)} cm {'above' if up > 0 else 'below'} the grip" if n == "weapon" else "it"
+                            hits[n, part.bone] = (depth, f"{n} is {depth:.1f} cm inside {part.bone} in {clip} frame {f}: {what} meets the body near ({at[0]:.2f}, {at[1]:.2f}, {at[2]:.2f})")
                 if worst > DEPTH: hit_frames.setdefault(clip, []).append(f)
 
     medians = {k: statistics.median(v) if v else 0 for k, v in slips.items()}
     worst = max(medians, key=medians.get)
+    ranked = sorted(hits.values(), reverse=True)
+    hit = ranked[0][0] if ranked else 0
+    touching = "; ".join(text for depth, text in ranked[:4] if depth > DEPTH)
     share = crossed / total if total else 0
     return [
         _result("floor", low[0] <= FLOOR, low[0], FLOOR, "cm", low[1] or "feet stay on the floor", low_frames),
         _result("slide", medians[worst] <= SLIDE, medians[worst], SLIDE, "cm/s", f"planted feet slip {medians[worst]:.1f} cm/s in {worst}"),
-        _result("gear_body", hit[0] <= DEPTH, hit[0], DEPTH, "cm", hit[1] or "gear is clear of the body", hit_frames),
+        _result("gear_body", hit <= DEPTH, hit, DEPTH, "cm", touching or "gear is clear of the body", hit_frames),
         _result("cloth_legs", share <= CLOTH, share, CLOTH, "share of frames", f"legs cross the hanging cloth in {share:.0%} of walk and run frames", warn_only=True),
     ]
 
@@ -192,28 +204,41 @@ def _loose(c):
     boxes = [(p.points.min(0), p.points.max(0)) for p in parts]
     gap = GAP / CM
     def distance(i, k):
-        if trees[i].overlap(trees[k]): return 0
-        best = 9
+        """Smallest distance between two shapes, and where."""
+        if trees[i].overlap(trees[k]): return 0, None
+        best = (9, None)
         for a, t in ((i, trees[k]), (k, trees[i])):
             for p in parts[a].points:
-                best = min(best, 0 if _inside(t, p) else t.find_nearest(Vector(p))[3])
+                best = min(best, (0 if _inside(t, p) else t.find_nearest(Vector(p))[3], tuple(p)))
         return best
+    def group(start, rest):
+        """Everything in rest that hangs together with start."""
+        found, todo = {start}, [start]
+        while todo:
+            i = todo.pop()
+            for k in rest - found:
+                if (boxes[i][0] - gap < boxes[k][1]).all() and (boxes[k][0] - gap < boxes[i][1]).all() and distance(i, k)[0] <= gap:
+                    found.add(k)
+                    todo.append(k)
+        return found
+    def above(bones):
+        """The bones a group should hang from: its topmost bone and that bone's parents."""
+        chain = min(([b] + [p.name for p in c.rig.data.bones[b].parent_recursive] for b in bones), key=len)
+        return set(chain)
     root = max(range(len(c.parts)), key=lambda i: c.weights[c.body_index[i]][:, [c.bones.index(b) for b in TORSO]].sum())
-    linked, todo = {root}, [root]
-    while todo:
-        i = todo.pop()
-        for k in set(range(len(parts))) - linked:
-            if (boxes[i][0] - gap < boxes[k][1]).all() and (boxes[k][0] - gap < boxes[i][1]).all() and distance(i, k) <= gap:
-                linked.add(k)
-                todo.append(k)
-    loose = sorted(set(range(len(parts))) - linked)
-    if not loose: return _result("loose_parts", True, 0, 0, "parts", "every part is attached")
-    notes = []
-    for k in loose[:4]:
-        x, y, z = parts[k].points.mean(0)
-        d = min(distance(i, k) for i in linked) * CM
-        notes.append(f"a {parts[k].owner} part on {parts[k].bone} at ({x:.2f}, {y:.2f}, {z:.2f}) is {d:.1f} cm from anything attached")
-    return _result("loose_parts", False, len(loose), 0, "parts", "; ".join(notes) + (f"; and {len(loose) - 4} more" if len(loose) > 4 else ""))
+    everything = set(range(len(parts)))
+    attached = group(root, everything)
+    rest, notes = everything - attached, []
+    while rest:
+        loose = group(min(rest), rest)
+        rest -= loose
+        near = [k for k in attached if parts[k].bone in above({parts[i].bone for i in loose})] or attached
+        (d, (x, y, z)), k = min((distance(i, k), k) for i in loose for k in near)
+        bones = ", ".join(sorted({parts[i].bone for i in loose}))
+        what = f"1 shape ({bones}) is" if len(loose) == 1 else f"{len(loose)} shapes that hold together ({bones}) are"
+        notes.append(f"{what} {d * CM:.1f} cm from {parts[k].bone}, closest near ({x:.2f}, {y:.2f}, {z:.2f})")
+    more = f"; and {len(notes) - 4} more" if len(notes) > 4 else ""
+    return _result("loose_parts", not notes, len(notes), 0, "groups", "; ".join(notes[:4]) + more or "every part is attached")
 
 def _palette(c, palette):
     n, bad = len(palette), 0
