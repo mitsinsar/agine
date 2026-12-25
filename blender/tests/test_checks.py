@@ -101,6 +101,27 @@ class ChecksTest(JobCase):
         src = SIMPLE.replace("unarmed", "one_handed").replace("parts.head(m, b)", 'parts.head(m, b)\n    parts.hand(m, b, "R")') + HELD
         self.build(src); self.assertTrue(self.run_checks()["gear_body"]["ok"])
 
+    def one_piece_arm(self, side, x):
+        return f"""
+    m.loft([(b["wrist_z"] - .07, .05, .05, 0, 0, "forearm.{side}"), (b["elbow_z"], .05, .05, 0, 0, {{"upper_arm.{side}": .5, "forearm.{side}": .5}}),
+            (b["elbow_z"] + .08, .05, .05, 0, 0, "upper_arm.{side}"), (b["elbow_z"] + .16, .05, .05, 0, 0, "upper_arm.{side}"), (b["shoulder"][1], .05, .05, 0, 0, "upper_arm.{side}")], "skin", "upper_arm.{side}", M=T({x} * b["shoulder"][0], 0, 0))
+"""
+
+    def test_an_arm_drawn_as_one_shape_may_hold_the_weapon(self):
+        src = SIMPLE.replace("unarmed", "one_handed").replace("parts.head(m, b)", "parts.head(m, b)" + self.one_piece_arm("R", -1))
+        self.build(src + 'def weapon(m): m.loft([(-.1, .03, .03), (.5, .02, .02)], "wood", "weapon", M=R(90, "X"))\n')
+        d = self.run_checks()["gear_body"]; self.assertTrue(d["ok"], d["detail"])
+
+    def test_an_arm_drawn_as_one_shape_may_carry_the_shield(self):
+        self.build(SIMPLE.replace("unarmed", "one_handed").replace("parts.head(m, b)", "parts.head(m, b)" + self.one_piece_arm("L", 1))
+                   + 'def weapon(m): m.block((.04, .04, .04), "wood", "weapon")\ndef shield(m):\n    m.block((.10, .10, .05), "leather", "shield", T(.06, 0, 0))\n    m.block((.03, .2, .2), "wood", "shield", T(.13, 0, 0))\n')
+        d = self.run_checks()["gear_body"]; self.assertTrue(d["ok"], d["detail"])
+
+    def test_a_blade_through_a_one_piece_arm_is_still_caught(self):
+        src = SIMPLE.replace("unarmed", "one_handed").replace("parts.head(m, b)", "parts.head(m, b)" + self.one_piece_arm("R", -1))
+        self.build(src + 'def weapon(m): m.loft([(-.1, .02, .02), (.5, .02, .02)], "wood", "weapon", M=T(0, 0, -.1))\n')
+        self.assertRegex(self.run_checks()["gear_body"]["detail"], r"inside (forearm|upper_arm)\.R")
+
     def test_long_handle_through_the_forearm_is_caught(self):
         src = SIMPLE.replace("unarmed", "one_handed").replace("parts.head(m, b)", 'parts.head(m, b)\n    m.loft([(b["wrist_z"], .06, .06), (b["elbow_z"], .07, .07)], "skin", "forearm.R", M=T(-b["shoulder"][0], 0, 0))')
         self.build(src + 'def weapon(m): m.loft([(-.1, .02, .02), (.5, .02, .02)], "wood", "weapon", M=T(0, 0, -.1))\n')

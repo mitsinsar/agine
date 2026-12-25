@@ -12,6 +12,7 @@ FLOOR, SLIDE, REACH, DEPTH, GAP, CLOTH = .5, 3.0, .1, 1.0, .5, .5
 SAMPLE = .02
 EXEMPT = {"weapon": {"hand.R"}, "shield": {"hand.L", "forearm.L"}}
 WRIST = .20         # a handle may touch the holding forearm this close to the grip
+STRAP = .12         # and a strap the bent elbow, this close to the middle of the forearm
 TORSO = {"hips", "spine", "chest"}
 
 class Part:
@@ -120,6 +121,10 @@ def _motion_checks(c):
         wrists.add("forearm.L")
         wrist += HEAVY_GAP
     grip = np.array(c.rig.data.bones["weapon"].head_local)
+    def on(bones): return c.weights[:, [c.bones.index(x) for x in bones]].sum(1) >= .3       # at a joint a point belongs to both sides
+    free = {n: on(exempt[n]) for n in c.gear}
+    strap = np.array(c.rig.data.bones["shield"].head_local)
+    held_by = {"weapon": (on(wrists), grip, wrist), "shield": (on({"upper_arm.L"}), strap, STRAP)}
     soles = [i for i, b in enumerate(c.main_bone) if b.startswith("foot") and c.points[i, 2] < .006]
     cloth = [i for i, p in enumerate(c.parts) if (c.weights[c.body_index[i]].sum(0)[[c.bones.index("thigh.L"), c.bones.index("thigh.R")]] > .05).all()]
     legs = [i for i, p in enumerate(c.parts) if p.bone[:-2] in ("thigh", "shin") and i not in cloth]
@@ -155,34 +160,34 @@ def _motion_checks(c):
             if clip in with_gear:
                 worst = 0
                 for n in c.gear:
+                    arm, center, close = held_by[n]
                     held = _move(moves[n], gear_samples[n])
                     back = np.linalg.inv(moves[n])
                     for i, part in enumerate(c.parts):
-                        if part.bone in exempt[n]: continue
-                        mine = pts[c.body_index[i]]
-                        reach = held
-                        local = local_all = _move(back, mine)
-                        if n == "weapon" and part.bone in wrists:
-                            reach = held[np.linalg.norm(gear_samples[n] - grip, axis=1) > wrist]
-                            local = local[np.linalg.norm(local - grip, axis=1) > wrist]
-                        inside = ((reach > mine.min(0)) & (reach < mine.max(0))).all(1)
-                        found = (0, None)                       # depth, and the deepest point in the gear's own space
-                        if inside.any():
+                        rows = c.body_index[i]
+                        if free[n][rows].all(): continue
+                        mine = pts[rows]
+                        local = _move(back, mine)
+                        touching = []                           # depth, and the point in the gear's own space
+                        inside = np.flatnonzero(((held > mine.min(0)) & (held < mine.max(0))).all(1))
+                        if len(inside):
                             tree = part.tree(mine)
-                            for p in reach[inside]:
-                                depth = _inside(tree, p)
-                                if depth > found[0]: found = (depth, _move(back, p[None])[0])
+                            touching += [(_inside(tree, held[k]), gear_samples[n][k]) for k in inside]
                         for tree, lo, hi in gear_trees[n]:
-                            for p in local[((local > lo) & (local < hi)).all(1)]:
-                                depth = _inside(tree, p)
-                                if depth > found[0]: found = (depth, p)
-                        depth, p = found[0] * CM, found[1]
-                        worst = max(worst, depth)
-                        if depth > hits.get((n, part.bone), (0,))[0]:
-                            at = c.points[c.body_index[i]][np.linalg.norm(local_all - p, axis=1).argmin()]
-                            up = round(float((p - grip) @ along) * CM)
-                            what = f"its point {abs(up)} cm {'above' if up > 0 else 'below'} the grip" if n == "weapon" else "it"
-                            hits[n, part.bone] = (depth, f"{n} is {depth:.1f} cm inside {part.bone} in {clip} frame {f}: {what} meets the body near ({at[0]:.2f}, {at[1]:.2f}, {at[2]:.2f})")
+                            touching += [(_inside(tree, p), p) for p in local[((local > lo) & (local < hi)).all(1)]]
+                        for depth, p in sorted((t for t in touching if t[0] > 0), key=lambda t: -t[0]):
+                            closest = np.linalg.norm(local - p, axis=1).argmin()
+                            r = rows[closest]                   # one shape can span a whole arm, so ask the touched point
+                            if free[n][r] or (arm[r] and np.linalg.norm(p - center) <= close): continue
+                            bone = c.main_bone[r]
+                            depth *= CM
+                            worst = max(worst, depth)
+                            if depth > hits.get((n, bone), (0,))[0]:
+                                at = c.points[rows][closest]
+                                up = round(float((p - grip) @ along) * CM)
+                                what = f"its point {abs(up)} cm {'above' if up > 0 else 'below'} the grip" if n == "weapon" else "it"
+                                hits[n, bone] = (depth, f"{n} is {depth:.1f} cm inside {bone} in {clip} frame {f}: {what} meets the body near ({at[0]:.2f}, {at[1]:.2f}, {at[2]:.2f})")
+                            break
                 if worst > DEPTH: hit_frames.setdefault(clip, []).append(f)
 
     medians = {k: statistics.median(v) if v else 0 for k, v in slips.items()}
