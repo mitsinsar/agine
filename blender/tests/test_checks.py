@@ -53,7 +53,7 @@ class ChecksTest(JobCase):
     def test_example_passes_every_check(self):
         self.build(EXAMPLE); r = self.run_checks()
         self.assertEqual(self.failed(r), set(), {i: r[i]["detail"] for i in self.failed(r)})
-        self.assertEqual(set(r), {"floor", "slide", "leg_reach", "gear_body", "loose_parts", "weights", "palette", "triangles", "clips", "cloth_legs"})
+        self.assertEqual(set(r), {"floor", "slide", "leg_reach", "gear_body", "loose_parts", "weights", "palette", "triangles", "clips", "cloth_legs", "gear_floor"})
         self.assertTrue(r["cloth_legs"]["warn_only"])
 
     def test_floating_block_is_loose(self):
@@ -136,6 +136,32 @@ class ChecksTest(JobCase):
     def test_every_body_part_hit_is_listed(self):
         self.build(EXAMPLE.replace("def weapon(m):", 'def weapon(m):\n    m.block((.9, .9, .9), "steel", "weapon", T(.3, -.6, .1))'))
         self.assertGreaterEqual(self.run_checks()["gear_body"]["detail"].count("weapon is"), 3)
+
+    def test_floating_feet_are_caught(self):
+        for lift in (.03, .08):
+            with self.subTest(lift):
+                bpy.ops.wm.read_factory_settings(use_empty=True)
+                self.build(EXAMPLE)
+                me = bpy.data.objects["body"].data; feet = {g.index for g in bpy.data.objects["body"].vertex_groups if g.name == "foot.L"}
+                for v in me.vertices:
+                    if any(g.group in feet for g in v.groups): v.co.z += lift
+                r = self.run_checks()
+                self.assertFalse(r["floor"]["ok"]); self.assertRegex(r["floor"]["detail"], rf"left foot floats {lift * 100:.1f} cm above the floor")
+
+    def test_weapon_through_the_floor_is_caught(self):
+        src = SIMPLE.replace("unarmed", "one_handed") + 'FIT = {"carry_angle": -40}\ndef weapon(m): m.loft([(-.1, .02, .02), (1.3, .02, .02)], "steel", "weapon", M=R(90, "X"))\n'
+        self.build(src); r = self.run_checks()
+        self.assertFalse(r["gear_floor"]["ok"]); self.assertRegex(r["gear_floor"]["detail"], r"weapon goes \d+\.\d cm below the floor in (walk|run) frame \d+: its point \d+ cm above the grip")
+
+    def test_a_limb_through_the_middle_of_a_flat_face_is_caught(self):
+        # no edge of the plate and no corner of the arm is inside the other
+        arm = """
+    m.loft([(b["wrist_z"] - .3, .05, .05), (b["shoulder"][1] + .1, .05, .05)], "skin", "forearm.L", M=T(b["shoulder"][0] + .15, 0, 0))
+"""
+        self.build(SIMPLE.replace("parts.head(m, b)", "parts.head(m, b)" + arm) + 'def shield(m): m.block((.5, .5, .1), "wood", "shield")\n')
+        c = checks.Character(bpy.context.scene)
+        limb = next(p for p in c.parts if p.bone == "forearm.L"); tree = limb.tree()
+        self.assertGreater(max(checks._inside(tree, p) for part in c.gear_parts["shield"] for p in part.samples()), .03)
 
     def test_character_without_gear_passes(self):
         self.build(SIMPLE); r = self.run_checks(); self.assertTrue(r["gear_body"]["ok"]); self.assertEqual(r["gear_body"]["value"], 0)

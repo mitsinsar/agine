@@ -8,7 +8,7 @@ from .motion import ATTACK_FOR, CLIPS, FPS, HEAVY_GAP
 from .palette import SHADES
 
 CM = 100
-FLOOR, SLIDE, REACH, DEPTH, GAP, CLOTH = .5, 3.0, .1, 1.0, .5, .5
+FLOOR, SLIDE, REACH, DEPTH, GAP, CLOTH, GEAR_FLOOR = .5, 3.0, .1, 1.0, .5, .5, 3.0
 SAMPLE = .02
 EXEMPT = {"weapon": {"hand.R"}, "shield": {"hand.L", "forearm.L"}}
 WRIST = .20         # a handle may touch the holding forearm this close to the grip
@@ -24,12 +24,18 @@ class Part:
         return BVHTree.FromPolygons([Vector(p) for p in (self.points if points is None else points)], self.tris)
 
     def samples(self):
-        """Points along every edge, so long thin blades are caught between their corners."""
+        """Points along every edge and across every large face, so nothing slips between the corners."""
         out = [self.points]
         for a, b in {tuple(sorted(e)) for t in self.tris for e in zip(t, t[1:] + t[:1])}:
             p, q = self.points[a], self.points[b]
             n = int(np.linalg.norm(q - p) / SAMPLE)
             if n: out.append(p + (q - p) * (np.arange(1, n + 1) / (n + 1))[:, None])
+        for t in self.tris:
+            a, b, c = (self.points[i] for i in t)
+            n = int(max(np.linalg.norm(b - a), np.linalg.norm(c - a)) / (1.5 * SAMPLE))
+            u, v = np.meshgrid(*[np.arange(1, n + 1) / (n + 1)] * 2)
+            inner = u + v < 1
+            if inner.any(): out.append(a + u[inner][:, None] * (b - a) + v[inner][:, None] * (c - a))
         return np.concatenate(out)
 
 RAY = Vector((.36, .48, .80)).normalized()
@@ -132,9 +138,9 @@ def _motion_checks(c):
     gear_trees = {n: [(p.tree(), p.points.min(0), p.points.max(0)) for p in parts] for n, parts in c.gear_parts.items()}
     speeds = c.rig["speeds"].to_dict()
 
-    low, hits = (0, ""), {}
+    low, hits, sunk = (0, ""), {}, (0, "")
     along = np.array(c.rig.data.bones["weapon"].matrix_local)[:3, 1]        # from the grip toward the business end
-    low_frames, hit_frames, slips = {}, {}, {"walk": [], "run": []}
+    low_frames, hit_frames, sunk_frames, slips = {}, {}, {}, {"walk": [], "run": []}
     crossed = total = 0
     for clip in CLIPS:
         if clip not in c.tracks: continue
@@ -162,6 +168,13 @@ def _motion_checks(c):
                 for n in c.gear:
                     arm, center, close = held_by[n]
                     held = _move(moves[n], gear_samples[n])
+                    k = int(held[:, 2].argmin())
+                    depth = -held[k, 2] * CM
+                    if depth > sunk[0]:
+                        up = round(float((gear_samples[n][k] - grip) @ along) * CM)
+                        where = f": its point {abs(up)} cm {'above' if up > 0 else 'below'} the grip" if n == "weapon" else ""
+                        sunk = (depth, f"{n} goes {depth:.1f} cm below the floor in {clip} frame {f}{where}")
+                    if depth > GEAR_FLOOR: sunk_frames.setdefault(clip, []).append(f)
                     back = np.linalg.inv(moves[n])
                     for i, part in enumerate(c.parts):
                         rows = c.body_index[i]
@@ -192,6 +205,10 @@ def _motion_checks(c):
 
     medians = {k: statistics.median(v) if v else 0 for k, v in slips.items()}
     worst = max(medians, key=medians.get)
+    for side, bone in (("left", ".L"), ("right", ".R")):
+        rows = [i for i, b in enumerate(c.main_bone) if b in ("foot" + bone, "shin" + bone)]
+        up = c.points[rows, 2].min() * CM if rows else 0
+        if up > max(FLOOR, low[0]): low = (up, f"the {side} foot floats {up:.1f} cm above the floor")
     ranked = sorted(hits.values(), reverse=True)
     hit = ranked[0][0] if ranked else 0
     touching = "; ".join(text for depth, text in ranked[:4] if depth > DEPTH)
@@ -200,6 +217,7 @@ def _motion_checks(c):
         _result("floor", low[0] <= FLOOR, low[0], FLOOR, "cm", low[1] or "feet stay on the floor", low_frames),
         _result("slide", medians[worst] <= SLIDE, medians[worst], SLIDE, "cm/s", f"planted feet slip {medians[worst]:.1f} cm/s in {worst}"),
         _result("gear_body", hit <= DEPTH, hit, DEPTH, "cm", touching or "gear is clear of the body", hit_frames),
+        _result("gear_floor", sunk[0] <= GEAR_FLOOR, sunk[0], GEAR_FLOOR, "cm", sunk[1] if sunk[0] > GEAR_FLOOR else "gear stays above the floor", sunk_frames),
         _result("cloth_legs", share <= CLOTH, share, CLOTH, "share of frames", f"legs cross the hanging cloth in {share:.0%} of walk and run frames", warn_only=True),
     ]
 

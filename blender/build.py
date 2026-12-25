@@ -67,16 +67,18 @@ def build(job, preset_dir):
     m = Model(palette)
     _guard(path, lambda: c.body(m, b))
     _guard(path, lambda: m.to_object("body", arm))
+    held = None
     for name, bone in GEAR.items():
         draw = getattr(c, name, None)
         if not callable(draw): continue
         g = Model(palette)
         _guard(path, lambda: draw(g))
         ob = _guard(path, lambda: g.to_object(name))
+        if name == "weapon": held = [v.co.copy() for v in ob.data.vertices]
         ob.parent, ob.parent_type, ob.parent_bone = arm, "BONE", bone
         bpy.context.view_layer.update()
         ob.matrix_world = Matrix.Translation(arm.data.bones[bone].head_local)
-    _guard(path, lambda: motion.animate(arm, b, getattr(c, "FIT", None), preset.get("motion")))
+    _guard(path, lambda: motion.animate(arm, b, getattr(c, "FIT", None), preset.get("motion"), held))
     bpy.context.scene["agine_meta"] = json.dumps({
         "name": c.META["name"].strip(), "tags": c.META["tags"], "weapon_type": c.META["weapon_type"],
         "preset": preset["name"], "preset_version": preset["version"], "measure": b})

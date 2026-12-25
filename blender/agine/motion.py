@@ -14,6 +14,7 @@ ATTACK_FOR = {k: f"attack_{k}" for k in ("one_handed", "heavy", "bow", "unarmed"
 FIT = {"arm_spread": (0, 25), "grip_angle": (-30, 30), "carry_angle": (-40, 40), "stance_width": (0, .08)}
 FIT_DEFAULT = {"arm_spread": 8, "grip_angle": 0, "carry_angle": 0, "stance_width": 0}
 HEAVY_GAP = .18                         # how far behind the right hand the left one holds a heavy weapon
+CLEAR = .01                             # a long weapon stops this far above the ground
 GAIT = {"walk": dict(stride=.40, stance=.60), "run": dict(stride=.46, stance=.36)}
 STYLE = ("stride", "bounce", "lean")
 TOE, HEEL = .215, .11                   # distance from the ankle to each end of the sole
@@ -64,8 +65,30 @@ def _reach(b, s, target, rotation):
     upper = straight.rotation_difference(d).to_matrix()
     return upper, elbow, (upper @ elbow).transposed() @ rotation if rotation else Matrix.Identity(3)
 
-def solve(b, P, fit):
+def _above_ground(b, P, offset, weapon):
+    """Tilt a two-handed weapon up, around the right hand, just enough that no point of it goes through the ground."""
+    right, hold = P["hands"]["R"]
+    turn, at = Matrix.Identity(3), Vector((0, 0, b["hips_z"])) + offset
+    for bone, up in (("hips", b["spine_z"] - b["hips_z"]), ("spine", b["chest_z"] - b["spine_z"]), ("chest", b["shoulder"][1] - b["chest_z"])):
+        turn = turn @ P[bone]
+        at = at + turn @ Vector((0, 0, up))
+    grip, world = at + turn @ right, turn @ hold
+    points = [world @ v for v in weapon]
+    ahead = world @ Vector((0, -1, 0))
+    axis = Vector((ahead.x, ahead.y, 0)).normalized().cross(Vector((0, 0, 1)))
+    def lowest(angle): return grip.z + min((Matrix.Rotation(angle, 3, axis) @ v).z for v in points)
+    if lowest(0) >= CLEAR: return P
+    low, high = 0, math.radians(80)
+    for _ in range(12):
+        angle = (low + high) / 2
+        low, high = (low, angle) if lowest(angle) >= CLEAR else (angle, high)
+    tilted = turn.transposed() @ Matrix.Rotation(high, 3, axis) @ world
+    left = right + tilted @ hold.transposed() @ (P["hands"]["L"][0] - right)
+    return P | {"hands": {"R": (right, tilted), "L": (left, tilted)}}
+
+def solve(b, P, fit, weapon=None):
     """Pose description -> rotation per bone, hips offset, how far a leg fell short (meters)."""
+    if weapon and P.get("two_handed"): P = _above_ground(b, P, Vector(P["move"]) * b["leg"], weapon)
     L = b["leg"]
     offset = Vector(P["move"]) * L
     q = {n: P[n] for n in ("hips", "spine", "chest", "head")}
@@ -195,7 +218,7 @@ def attack_heavy(p, m, b, fit):
     right = Vector((k["at"][0] * sx, k["at"][1] * comfort, k["at"][2] * comfort))
     hold = k["axis"].to_matrix() @ rx(-fit["grip_angle"])
     left = right + hold @ Vector((0, HEAVY_GAP, 0))
-    return _attack(k, (10, -30), hands={"R": (right, hold), "L": (left, hold)})
+    return _attack(k, (10, -30), two_handed=True, hands={"R": (right, hold), "L": (left, hold)})
 
 # bow hands are placed in the character's facing, not the chest's, so the shot goes straight ahead.
 # at: right hand; gap: from the right hand to the left one. `draw` blends toward the solved full draw.
@@ -246,7 +269,7 @@ def _fit(fit):
         out[k] = v
     return out
 
-def _frames(b, clip, m, fit):
+def _frames(b, clip, m, fit, weapon):
     """Solve a whole clip, lowering the hips just enough that no leg has to stretch."""
     n, drop = CLIPS[clip], 0
     while True:
@@ -255,19 +278,20 @@ def _frames(b, clip, m, fit):
             P = POSES[clip](f / n, m, b, fit)
             P["move"] = (P["move"][0], P["move"][1], P["move"][2] - drop)
             P["wrist_fit"] = fit["grip_angle" if clip.startswith("attack") else "carry_angle"]
-            out.append(solve(b, P, fit))
+            out.append(solve(b, P, fit, weapon))
         short = max(x[2] for x in out)
         if short <= 1e-6 or drop >= .3: return out, short
         drop += .01
 
-def animate(armature, b, fit=None, motion=None):
+def animate(armature, b, fit=None, motion=None, weapon=None):
+    """weapon: its points relative to the grip, business end toward -Y, so long ones do not swing through the ground."""
     m, fit = _style(motion), _fit(fit)
     data = armature.animation_data_create()
     rest = {x.name: x.matrix_local.to_3x3() for x in armature.data.bones}
     for pb in armature.pose.bones: pb.rotation_mode = "QUATERNION"
     shortfall = {}
     for clip in CLIPS:
-        frames, shortfall[clip] = _frames(b, clip, m, fit)
+        frames, shortfall[clip] = _frames(b, clip, m, fit, weapon)
         action = bpy.data.actions.new(clip)
         data.action = action
         previous = {}

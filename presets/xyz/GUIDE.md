@@ -69,7 +69,8 @@ Gear has its own space with the grip at the origin. Draw it upright, grip at z =
 - Every shape must overlap something connected to the body. Sink shapes about 1 cm into each other; gaps look broken.
 - Gear must not pass through the body in idle, walk, run or its attack. Hands that hold it are exempt.
   The report says which point of the weapon touches, and where on the body in rest pose. If the point is below the grip, the handle end is the problem: shorten it or flatten the body there. Tilting or shrinking the business end does not help. If the point is above the grip, tilt the weapon or make that end smaller.
-- Feet stay on the floor, clips are complete, colors come from the palette.
+- Gear stays above the floor in the same clips. Two-handed weapons stop at the ground by themselves when they strike; for the rest, use `carry_angle` or shorten the weapon.
+- Both soles touch z = 0 and stay on the floor, clips are complete, colors come from the palette.
 - At most 5,000 triangles with gear. The example uses about 3,500.
 
 Then look at the pictures yourself. Passing the checks does not make it a good character.

@@ -9,11 +9,11 @@ BUILDS = {"wide": (.40, .40, .46, .55, .17), "average": (.60, .28, .44, .56, .11
 
 class Posed:
     """An animated skeleton that can be asked where things are at a frame."""
-    def __init__(self, build, fit=None, style=None):
+    def __init__(self, build, fit=None, style=None, weapon=None):
         reset()
         self.b = measure(*(BUILDS[build] if isinstance(build, str) else build))
         self.arm = skeleton(self.b, "rig")
-        motion.animate(self.arm, self.b, fit, style)
+        motion.animate(self.arm, self.b, fit, style, weapon)
         self.rest = {x.name: x.matrix_local.copy() for x in self.arm.data.bones}
 
     def at(self, clip, frame):

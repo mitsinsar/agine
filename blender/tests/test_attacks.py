@@ -36,6 +36,20 @@ class AttackTest(unittest.TestCase):
                 self.assertLess((d - axis * along).length, .03, f"{name} frame {f}")
                 self.assertTrue(.15 <= abs(along) <= .40, f"{name} frame {f}: {along:.2f}")
 
+    def test_a_long_heavy_weapon_stops_at_the_ground(self):
+        blade = [Vector((x, y, 0)) for x in (-.08, .08) for y in (.24, 0, -1.3)]       # grip at 0, business end toward -y
+        for name in BUILDS:
+            free = Posed(name); usual = {f: free.at("attack_heavy", f) for f in (0, 22)}
+            p = Posed(name, weapon=blade)
+            for f in range(55):
+                pose = p.at("attack_heavy", f)
+                grip = p.rest["weapon"].translation
+                low = min(p.point(pose, "weapon", grip + v).z for v in blade)
+                self.assertGreater(low, -.005, f"{name} frame {f}")
+                axis, d = weapon_axis(p, pose), palm(p, pose, "L") - palm(p, pose, "R")
+                self.assertLess((d - axis * d.dot(axis)).length, .03, f"{name} frame {f}")
+                if f in usual: self.assertTrue(same(pose, usual[f], 1e-4), "only the low part of the swing changes")
+
     def test_heavy_weapon_comes_down_in_front(self):
         p = Posed("average")
         tip = lambda f: (lambda pose: palm(p, pose, "R") + weapon_axis(p, pose) * .6)(p.at("attack_heavy", f))

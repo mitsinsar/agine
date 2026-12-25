@@ -8,23 +8,27 @@ Five characters, each made from one sentence. Nobody helped, retried or edited a
 
 | Description | Checks | Rounds | Time | Cost* | Triangles |
 |---|---|---|---|---|---|
-| a very wide, round innkeeper with a wooden club | all pass | 3 | 4:26 | $0.82 | 3,068 |
-| a skinny young squire with a two-handed sword that is far too big | all pass | 4 | 3:27 | $0.71 | 3,020 |
-| a goblin scout with a short bow | all pass | 1 | 2:57 | $0.56 | 4,016 |
-| an elderly guard captain with sword and shield | all pass | 2 | 3:12 | $0.63 | 3,454 |
-| a barefoot monk who fights with bare fists | all pass | 2 | 2:56 | $0.54 | 4,128 |
+| a very wide, round innkeeper with a wooden club | all pass | 2 | 3:08 | $0.57 | 3,078 |
+| a skinny young squire with a two-handed sword that is far too big | all pass | 5 | 4:32 | $0.87 | 3,372 |
+| a goblin scout with a short bow | all pass | 2 | 3:07 | $0.55 | 3,820 |
+| an elderly guard captain with sword and shield | all pass | 2 | 3:11 | $0.62 | 3,300 |
+| a barefoot monk who fights with bare fists | all pass | 3 | 3:39 | $0.70 | 3,404 |
 
 \* At API prices, as the CLI reports it. With a Claude subscription this counts against the plan's usage instead.
 All five ran at the same time, so one alone may be a little faster.
 
 What looks wrong, from the pictures:
 
-- **Innkeeper:** the red cloth over the left shoulder is a stiff block, and moves with the arm.
-- **Squire:** the sword is 1.5 m for a 1.8 m boy. Clearly oversized, but not comically so. Seen from the side the blade looks thin.
-- **Goblin:** the bow hangs low when walking and comes close to the feet. The brown cap reads a bit like a helmet. The boots are green with a dark sole, so it is unclear whether the feet are bare.
-- **Captain:** nothing serious. The cape is stiff.
-- **Monk:** the sash is made of visible blocks, and thin slivers of the red trouser cuffs show through the cloth. The feet have a flat, sandal-like edge.
-- **All:** the bow string does not bend when the bow is drawn, and there is no arrow. Two-handed weapons are carried in one hand when standing, walking and running.
+- **Innkeeper:** when he bends forward in the attack, the apron sinks into his belly and the shirt shows through.
+- **Squire:** seen exactly from the side, the blade is very thin.
+- **Goblin:** the bow hangs low and brushes past his feet when he walks and runs. The boots are green like his skin, so it is unclear whether he is barefoot.
+- **Captain:** the cape is stiff, and tiny flecks of armor show through it at the shoulders.
+- **Monk:** he looks more like a brawler in a tunic than a monk, apart from the shaved head and beads.
+- **All:** the bow string does not bend when the bow is drawn, and there is no arrow. Two-handed weapons are carried in one hand when standing, walking and running. Three of the five are bald.
+
+## Second run
+
+All five passed the checks of that moment, in 1 to 4 rounds, 2:56 to 4:26 and $0.54 to $0.82 each. An independent review then found that the checks missed floating feet, weapons going through the floor, and limbs passing through the middle of a large flat side. The new floor check showed that the squire's sword had gone 64 cm into the ground during his strike. Long two-handed weapons now stop at the ground, and all five were made again.
 
 ## First run
 
