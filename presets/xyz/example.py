@@ -69,8 +69,8 @@ def weapon(m):
 
 def shield(m):
     F = R(90, "Z")  # draw the shield facing -Y; F turns it to face outward
-    m.block((.06, .10, .05), "leather_dark", "shield", T(.09, 0, 0))                     # strap between forearm and shield
+    m.block((.08, .10, .05), "leather_dark", "shield", T(.10, 0, 0))                     # strap between forearm and shield
     outline = [(-.19, .20), (0, .25), (.19, .20), (.185, 0), (.11, -.21), (0, -.34), (-.11, -.21), (-.185, 0)]
-    m.prism(outline, .035, "steel", "shield", T(.125, 0, 0) @ F)
-    m.prism([(x * .86, z * .86) for x, z in outline], .03, "cloth_blue", "shield", T(.137, 0, 0) @ F, bulge=.045)
-    m.prism([(0, .11), (.075, 0), (0, -.11), (-.075, 0)], .03, "gold", "shield", T(.17, 0, 0) @ F, bulge=.025)
+    m.prism(outline, .035, "steel", "shield", T(.145, 0, 0) @ F)
+    m.prism([(x * .86, z * .86) for x, z in outline], .03, "cloth_blue", "shield", T(.157, 0, 0) @ F, bulge=.045)
+    m.prism([(0, .11), (.075, 0), (0, -.11), (-.075, 0)], .03, "gold", "shield", T(.19, 0, 0) @ F, bulge=.025)

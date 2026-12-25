@@ -54,7 +54,7 @@ Gear has its own space with the grip at the origin. Draw it upright, grip at z =
 - One-handed: handle about .1 below the grip. Total length .5 to 1.0.
 - Heavy: the left hand holds .18 below the grip, so the handle must reach at least .24 below it. Handle radius .02 to .03.
 - Bow: limbs up and down, .9 to 1.1 long in total. Drawn upright, the string side is +Y, about .15 from the grip. No arrow.
-- Shield: center of the left forearm is the origin and it faces outward, +X. Keep its back at least .10 out, with a strap reaching in to touch the arm.
+- Shield: center of the left forearm is the origin and it faces outward, +X. Keep its back at least .12 out, with a strap reaching in to touch the arm.
 
 ## Style
 

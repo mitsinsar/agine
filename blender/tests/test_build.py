@@ -53,6 +53,7 @@ class BuildTest(JobCase):
         for leg in (.45, .8):
             reset(); self.build(EXAMPLE.replace('"leg": .70', f'"leg": {leg}'))
             rig, w = bpy.data.objects["rig"], bpy.data.objects["weapon"]
+            rig.data.pose_position = "REST"
             bpy.context.view_layer.update()
             self.assertLess((w.matrix_world.translation - rig.data.bones["weapon"].head_local).length, 1e-5)
             self.assertLess(max(abs(a - b) for r, i in zip(w.matrix_world.to_3x3(), ((1, 0, 0), (0, 1, 0), (0, 0, 1))) for a, b in zip(r, i)), 1e-5)

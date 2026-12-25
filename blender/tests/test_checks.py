@@ -1,0 +1,103 @@
+import json, unittest
+import bpy
+from mathutils import Matrix, Vector
+from test_build import EXAMPLE, PRESET, SIMPLE, JobCase
+from agine import checks
+
+P = json.load(open(PRESET + "/preset.json"))
+def rig(): return bpy.data.objects["rig"]
+def body(): return bpy.data.objects["body"]
+
+def group_points(name): 
+    ob = body(); i = ob.vertex_groups[name].index
+    return [v for v in ob.data.vertices if any(g.group == i and g.weight > .9 for g in v.groups)]
+
+def replace_in_all_keys(bone, change):
+    """Edit the baked location keys of a bone in every clip."""
+    for action in bpy.data.actions:
+        for layer in action.layers:
+            for strip in layer.strips:
+                for bag in strip.channelbags:
+                    for fc in bag.fcurves:
+                        if fc.data_path == f'pose.bones["{bone}"].location': change(action.name, fc)
+
+def sink_feet():
+    for side in "LR":
+        for v in group_points(f"foot.{side}"): v.co.z -= .03
+def double_walk_speed():
+    s = rig()["speeds"].to_dict(); s["walk"] *= 2; rig()["speeds"] = s
+def short_legs():
+    s = rig()["leg_shortfall"].to_dict(); s["run"] = .1; rig()["leg_shortfall"] = s
+def unweight():
+    for g in body().vertex_groups: g.remove([0])
+def move_uv(): body().data.uv_layers[0].uv[0].vector = (.5 / 17 + .02, .5)
+def delete_run(): rig().animation_data.nla_tracks.remove(rig().animation_data.nla_tracks["run"])
+
+HELD = 'def weapon(m): m.loft([(-.1, .02, .02), (.8, .02, .02)], "wood", "weapon", sides=6, M=R(90, "X"))\n'
+
+class InsideTest(unittest.TestCase):
+    def test_depth_near_sharp_corners(self):
+        # a thin wedge: beside its tip the nearest face can point either way
+        pts = [Vector(p) for p in ((0, 0, 0), (1, .05, 0), (1, -.05, 0), (0, 0, 1), (1, .05, 1), (1, -.05, 1))]
+        tree = checks.BVHTree.FromPolygons(pts, [(0, 1, 2), (3, 5, 4), (0, 3, 4, 1), (0, 2, 5, 3), (1, 4, 5, 2)])
+        for p in ((-.2, .001, .5), (-.2, -.03, .5), (-.2, .03, .5), (-.05, 0, 1.1), (.5, .06, .5), (1.1, 0, .5)):
+            self.assertEqual(checks._inside(tree, p), 0, p)
+        self.assertAlmostEqual(checks._inside(tree, (.9, 0, .5)), .045, places=2)
+
+class ChecksTest(JobCase):
+    def run_checks(self, budget=5000):
+        bpy.context.view_layer.update()
+        return {c["id"]: c for c in checks.run_checks(bpy.context.scene, budget, P["palette"])}
+    def failed(self, results): return {i for i, c in results.items() if not c["ok"] and not c["warn_only"]}
+
+    def test_example_passes_every_check(self):
+        self.build(EXAMPLE); r = self.run_checks()
+        self.assertEqual(self.failed(r), set(), {i: r[i]["detail"] for i in self.failed(r)})
+        self.assertEqual(set(r), {"floor", "slide", "leg_reach", "gear_body", "loose_parts", "weights", "palette", "triangles", "clips", "cloth_legs"})
+        self.assertTrue(r["cloth_legs"]["warn_only"])
+
+    def test_each_broken_model_fails_only_its_check(self):
+        for want, break_it, says in (("floor", sink_feet, "foot"), ("slide", double_walk_speed, "walk"), ("leg_reach", short_legs, "run"),
+                               ("weights", unweight, "1 "), ("palette", move_uv, "1 "), ("clips", delete_run, "run")):
+            with self.subTest(want):
+                bpy.ops.wm.read_factory_settings(use_empty=True)
+                self.build(EXAMPLE); break_it(); r = self.run_checks()
+                self.assertEqual(self.failed(r), {want}); self.assertIn(says, r[want]["detail"])
+
+    def test_floating_block_is_loose(self):
+        self.build(EXAMPLE + '\n_b = body\ndef body(m, b):\n    _b(m, b)\n    m.block((.1, .1, .1), "gold", "head", T(0, 0, b["neck_z"] + .85))\n')
+        r = self.run_checks(); self.assertEqual(self.failed(r), {"loose_parts"}); self.assertIn("head", r["loose_parts"]["detail"])
+
+    def test_floating_gear_piece_is_loose(self):
+        self.build(EXAMPLE + '\n_w = weapon\ndef weapon(m):\n    _w(m)\n    m.block((.05, .05, .05), "gold", "weapon", T(0, -1.0, 0))\n')
+        self.assertIn("weapon", self.run_checks()["loose_parts"]["detail"])
+
+    def test_too_many_triangles(self):
+        self.build(EXAMPLE); r = self.run_checks(budget=1000)
+        self.assertEqual(self.failed(r), {"triangles"}); self.assertGreater(r["triangles"]["value"], 3000)
+
+    def test_weapon_through_head(self):
+        self.build(EXAMPLE.replace("def weapon(m):", 'def weapon(m):\n    m.block((.9, .9, .9), "steel", "weapon", T(.3, -.6, .1))'))
+        r = self.run_checks(); self.assertIn("gear_body", self.failed(r)); self.assertRegex(r["gear_body"]["detail"], r"weapon is \d+\.\d cm inside \w+")
+        self.assertTrue(r["gear_body"]["frames"])
+
+    def test_thin_blade_through_thigh_is_caught(self):
+        self.build(SIMPLE.replace("unarmed", "one_handed").replace("parts.head(m, b)", 'parts.head(m, b)\n    parts.leg(m, b, "R", "wood")')
+                   + 'def weapon(m): m.loft([(-.6, .012, .012), (.6, .012, .012)], "steel", "weapon", sides=4, M=T(.17, 0, .12) @ R(90, "X"))\n')
+        d = self.run_checks()["gear_body"]; self.assertFalse(d["ok"]); self.assertRegex(d["detail"], r"(thigh|shin)\.R")
+
+    def test_holding_hand_is_exempt(self):
+        src = SIMPLE.replace("unarmed", "one_handed").replace("parts.head(m, b)", 'parts.head(m, b)\n    parts.hand(m, b, "R")') + HELD
+        self.build(src); self.assertTrue(self.run_checks()["gear_body"]["ok"])
+
+    def test_long_handle_through_the_forearm_is_caught(self):
+        src = SIMPLE.replace("unarmed", "one_handed").replace("parts.head(m, b)", 'parts.head(m, b)\n    m.loft([(b["wrist_z"], .06, .06), (b["elbow_z"], .07, .07)], "skin", "forearm.R", M=T(-b["shoulder"][0], 0, 0))')
+        self.build(src + 'def weapon(m): m.loft([(-.1, .02, .02), (.5, .02, .02)], "wood", "weapon", M=T(0, 0, -.1))\n')
+        self.assertIn("forearm.R", self.run_checks()["gear_body"]["detail"])
+
+    def test_character_without_gear_passes(self):
+        self.build(SIMPLE); r = self.run_checks(); self.assertTrue(r["gear_body"]["ok"]); self.assertEqual(r["gear_body"]["value"], 0)
+
+    def test_shield_without_weapon_is_checked(self):
+        self.build(SIMPLE + 'def shield(m): m.block((.5, .3, .4), "wood", "shield", T(-.2, 0, 0))\n')
+        self.assertIn("shield", self.run_checks()["gear_body"]["detail"])

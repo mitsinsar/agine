@@ -7,7 +7,7 @@
   },
   "scripts": {
     "test": "vitest run",
-    "test:blender": "blender -b --factory-startup --python-exit-code 1 -P blender/tests/run.py",
+    "test:blender": "blender/tests/all.sh",
     "typecheck": "tsc --noEmit",
     "generate": "tsx src/generate.ts",
     "gallery": "tsx src/gallery.ts"

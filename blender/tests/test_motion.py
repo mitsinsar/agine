@@ -60,6 +60,14 @@ class MotionTest(unittest.TestCase):
         for clip, n in motion.CLIPS.items():
             with self.subTest(clip): self.assertFalse(same(p.at(clip, 0), p.at(clip, n // 3), 5e-3))
 
+    def test_clips_still_play_after_the_scene_was_evaluated(self):
+        # Blender drops the time dependency when every track is muted at first evaluation
+        p = Posed("average")
+        reset_tracks = [t.mute for t in p.arm.animation_data.nla_tracks]
+        bpy.context.view_layer.update()
+        self.assertEqual(reset_tracks.count(False), 1)
+        self.assertFalse(same(p.at("run", 0), p.at("run", 5), 5e-3))
+
     def test_planted_feet_do_not_slide(self):
         for name in BUILDS:
             p = Posed(name)

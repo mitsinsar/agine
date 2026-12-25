@@ -285,7 +285,7 @@ def animate(armature, b, fit=None, motion=None):
         track = data.nla_tracks.new()
         track.name = clip
         track.strips.new(clip, 0, action)
-        track.mute = True
+        track.mute = clip != "idle"        # with every track muted, Blender stops updating the pose
     data.action = None
     for pb in armature.pose.bones: pb.matrix_basis = Matrix()
     armature["leg_shortfall"] = shortfall
