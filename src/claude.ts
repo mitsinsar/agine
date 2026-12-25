@@ -1,0 +1,53 @@
+import { runProcess, type Finished } from "./process.ts";
+
+export type ClaudeProblem = "missing" | "signed_out" | "usage_limit" | "failed";
+export class ClaudeError extends Error {
+  problem: ClaudeProblem;
+  constructor(problem: ClaudeProblem, message: string) { super(message); this.problem = problem; }
+}
+export type ClaudeOptions = { cwd: string; prompt: string; sessionId?: string; signal?: AbortSignal; onText?: (text: string) => void };
+export type ClaudeAnswer = { sessionId: string; text: string; costUsd: number };
+
+type Event = {
+  type?: string; error?: string; is_error?: boolean; result?: string; session_id?: string; total_cost_usd?: number;
+  message?: { content?: { type: string; text?: string }[] };
+};
+
+/** One turn of Claude Code. It can only read and write files inside cwd. */
+export async function runClaude(o: ClaudeOptions): Promise<ClaudeAnswer> {
+  const args = ["-p", "--restricted", "--strict-mcp-config", "--tools", "Read,Write,Edit", "--permission-mode", "acceptEdits",
+    "--output-format", "stream-json", "--verbose", "--model", process.env.AGINE_MODEL ?? "opus"];
+  if (o.sessionId) args.push("--resume", o.sessionId);
+  let result: Event | undefined, error: string | undefined;
+  const onLine = (line: string) => {
+    let e: Event;
+    try { e = JSON.parse(line); } catch { return; }
+    if (e.type === "result") result = e;                    // other events may still follow
+    if (e.type === "assistant") {
+      error = e.error ?? error;
+      if (!e.error) for (const c of e.message?.content ?? []) if (c.type === "text" && c.text?.trim()) o.onText?.(c.text.trim());
+    }
+  };
+  let done: Finished;
+  try {
+    done = await runProcess(process.env.AGINE_CLAUDE ?? "claude", args, { cwd: o.cwd, input: o.prompt, signal: o.signal, onLine });
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") {
+      throw new ClaudeError("missing", "Claude Code is not installed, or not on your PATH. Install it, then try again.");
+    }
+    throw e;
+  }
+  if (result && !result.is_error) return { sessionId: result.session_id ?? "", text: result.result ?? "", costUsd: result.total_cost_usd ?? 0 };
+  throw explain(error, result?.result || done.stderr.trim());
+}
+
+// Markers from code.claude.com/docs/en/errors.md and the SDK's assistant message errors.
+function explain(error: string | undefined, text: string) {
+  if (error === "authentication_failed" || /run \/login|failed to authenticate/i.test(text)) {
+    return new ClaudeError("signed_out", "Claude Code is not signed in. Run `claude` in a terminal, sign in, then try again.");
+  }
+  if (error === "rate_limit" || /hit your .*limit|usage limit/i.test(text)) {
+    return new ClaudeError("usage_limit", `Your Claude usage limit is reached. ${text}`.trim());
+  }
+  return new ClaudeError("failed", text ? `Claude Code stopped: ${text.slice(0, 500)}` : "Claude Code stopped without an answer.");
+}

@@ -1,0 +1,27 @@
+#!/usr/bin/env node
+// Stands in for the Claude Code CLI. FAKE_CLAUDE picks what happens; every call is appended to FAKE_LOG.
+import { appendFileSync } from "node:fs";
+let input = "";
+for await (const d of process.stdin) input += d;
+appendFileSync(process.env.FAKE_LOG, JSON.stringify({ args: process.argv.slice(2), input, cwd: process.cwd() }) + "\n");
+const say = (o) => console.log(JSON.stringify(o));
+const result = (o) => say({ type: "result", subtype: "success", is_error: false, session_id: "s-1", total_cost_usd: 0.25, result: "Done.", ...o });
+const problem = (error, text) => {
+  say({ type: "assistant", error, message: { content: [{ type: "text", text }] }, session_id: "s-1" });
+  result({ is_error: true, result: text, total_cost_usd: 0 });
+};
+say({ type: "system", subtype: "init", session_id: "s-1", tools: ["Read", "Write", "Edit"] });
+switch (process.env.FAKE_CLAUDE) {
+  case "signed_out": problem("authentication_failed", "Not logged in · Please run /login"); break;
+  case "expired": result({ is_error: true, result: "Failed to authenticate: OAuth session expired and could not be refreshed" }); break;
+  case "limit": problem("rate_limit", "You've hit your session limit · resets 3pm"); process.exit(1); break;
+  case "weekly": result({ is_error: true, result: "You've hit your weekly limit" }); break;
+  case "error": result({ subtype: "error_during_execution", is_error: true, result: "Something broke" }); break;
+  case "silent": process.exit(1); break;
+  case "hang": await new Promise((r) => setTimeout(r, 60_000)); break;
+  default:
+    say({ type: "assistant", message: { content: [{ type: "text", text: "Designing the beard." }, { type: "tool_use", name: "Write", input: {} }] } });
+    console.log("not json");
+    result({});
+    say({ type: "system", subtype: "task_summary" });      // the real CLI can send events after the result
+}
