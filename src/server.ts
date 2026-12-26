@@ -1,5 +1,5 @@
 import { build } from "esbuild";
-import { createReadStream, existsSync, readFileSync, renameSync, statSync, writeFileSync, mkdirSync } from "node:fs";
+import { createReadStream, existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync, mkdirSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { basename, join } from "node:path";
@@ -124,9 +124,10 @@ export async function startServer(o: AppOptions): Promise<App> {
       if (name.endsWith(".blend")) download = `${library.get(id).name}.blend`;
     }
     if (kind === "presets" && type && /^(\d+|draft)$/.test(n) && SAMPLES.some((s) => s === name)) try { at = join(presets.dir(id, n === "draft" ? n : Number(n)), "samples", name, picture); } catch { throw missing(); }
-    if (kind === "jobs") {                                                    // the newest picture of a running job
+    if (kind === "jobs" && (!n || n === "character.glb")) {                   // the newest build of a running job, as a picture or in 3D
       const job = queue.get(id), round = job?.rounds.findLast((r) => !r.error);
-      if (job && round) { at = join(jobDir(home, job.workJob), "rounds", String(round.n), isPreset(job) ? "slim" : "", "thumb.png"); type = "image/png"; }
+      if (job && round) { const f = n || "thumb.png"; at = join(jobDir(home, job.workJob), "rounds", String(round.n), isPreset(job) ? "slim" : "", f); type = FILES[f]; }
+      else if (n) throw missing();
       else if (job?.images[0]) { at = join(jobDir(home, job.workJob), job.images[0]); type = `image/${job.images[0].endsWith("jpg") ? "jpeg" : job.images[0].split(".").pop()}`; }
     }
     if (kind === "demos" && path.length === 2) { const f = demoFile(id); at = f && join(ROOT, f); type = "model/gltf-binary"; }
@@ -155,7 +156,7 @@ export async function startServer(o: AppOptions): Promise<App> {
     try {
       if (!allowed(req)) throw new Problem(403, "This address is only for the Agine page on this Mac.");
       const url = (req.url ?? "/").split("?")[0]!, path = url.split("/").slice(1).map(decode), method = req.method ?? "GET";
-      if (method === "GET" && page[url]) { res.writeHead(200, { "content-type": page[url].type, "cache-control": "no-store" }); res.end(page[url].text); }
+      if (method === "GET" && page[url]) { const { type, text, keep } = page[url]; res.writeHead(200, { "content-type": type, "cache-control": keep ? "private, max-age=86400" : "no-store" }); res.end(text); }
       else if (method === "GET" && url === "/api/events") events(req, res);
       else if (path[0] === "api") reply(200, await api(method, path.slice(1), req));
       else if (method === "GET" && path[0] === "files") file(path.slice(1), res);
@@ -217,9 +218,12 @@ function images(value: unknown): Image[] {
   });
 }
 
-async function bundle(): Promise<Record<string, { type: string; text: string }>> {
+/** The two typefaces come with the app, so nothing is fetched from outside. */
+const FONTS = ["bricolage-grotesque", "hanken-grotesk"].flatMap((f) => ["latin", "latin-ext"].map((part) => ({ name: `${f}-${part}`, file: `${f}/files/${f}-${part}-${f.startsWith("b") ? "opsz" : "wght"}-normal.woff2` })));
+
+async function bundle(): Promise<Record<string, { type: string; text: string | Buffer; keep?: boolean }>> {
   const r = await build({
-    entryPoints: { app: join(ROOT, "web/app.tsx") }, outdir: "out", bundle: true, write: false, minify: true, format: "iife", target: "es2022", jsx: "automatic", legalComments: "none",
+    entryPoints: { app: join(ROOT, "web/app.tsx") }, outdir: "out", bundle: true, write: false, minify: true, format: "iife", target: "es2022", jsx: "automatic", legalComments: "none", external: ["/fonts/*"],
     define: { "process.env.NODE_ENV": '"production"' },
   });
   const made = (end: string) => r.outputFiles.find((f) => f.path.endsWith(end))!.text;
@@ -227,5 +231,7 @@ async function bundle(): Promise<Record<string, { type: string; text: string }>>
     "/": { type: "text/html; charset=utf-8", text: readFileSync(join(ROOT, "web/index.html"), "utf8") },
     "/app.js": { type: "text/javascript; charset=utf-8", text: made(".js") }, "/app.css": { type: "text/css; charset=utf-8", text: made(".css") },
     "/favicon.svg": { type: "image/svg+xml", text: readFileSync(join(ROOT, "web/favicon.svg"), "utf8") },
+    ...Object.fromEntries(FONTS.map(({ name, file }) => [`/fonts/${name}.woff2`, { type: "font/woff2", text: readFileSync(join(ROOT, "node_modules/@fontsource-variable", file)), keep: true }])),
+    ...Object.fromEntries(readdirSync(join(ROOT, "web/pictures")).filter((f) => f.endsWith(".webp")).map((f) => [`/pictures/${f}`, { type: "image/webp", text: readFileSync(join(ROOT, "web/pictures", f)), keep: true }])),
   };
 }

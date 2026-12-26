@@ -14,6 +14,8 @@ export const OPTION_WORDS: Record<string, string> = {
   natural: "Natural", angular: "Angular", mixed: "Mixed", round: "Round",
 };
 export const WEAPONS: Record<string, string> = { one_handed: "One-handed", heavy: "Two-handed", bow: "Bow", unarmed: "Unarmed" };
+/** The same, where there is little room. */
+export const WEAPON_CHIPS: Record<string, string> = { one_handed: "One-hand", heavy: "Two-hand", bow: "Bow", unarmed: "Unarmed" };
 export const CLIPS: Record<string, string> = {
   idle: "Idle", walk: "Walk", run: "Run", attack_one_handed: "One-handed attack", attack_heavy: "Two-handed attack", attack_bow: "Bow attack", attack_unarmed: "Unarmed attack", attack_bite: "Bite",
 };

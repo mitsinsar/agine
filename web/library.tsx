@@ -1,7 +1,10 @@
 import { useMemo, useState } from "react";
 import type { Model } from "../src/library.ts";
+import { isItemKind } from "../src/options.ts";
 import type { State } from "./api.ts";
-import { count, Facet, JobStatus, jobPicture } from "./parts.tsx";
+import { Cutout } from "./cutout.tsx";
+import { count, Facet, Icon, jobModel, JobStatus, jobPicture, Room, Select } from "./parts.tsx";
+import { MAKING, roomColors } from "./rooms.ts";
 import { KIND_NAMES, say, WEAPONS } from "./words.ts";
 
 const PLURAL: Record<string, string> = { humanoid: "Characters", quadruped: "Animals", weapon: "Weapons", shield: "Shields", item: "Items" };
@@ -23,58 +26,54 @@ export function LibraryPage({ state }: { state: State }) {
   // a job has no name, tags or weapon yet, so only the search, the preset and a chosen body can match it
   const making = all.filter((j) => matches({ name: "", description: j.description, tags: [] }, filter.search) && (!filter.preset || j.preset === filter.preset) && (!filter.body || j.body === filter.body) && !filter.weapon);
   const pick = (name: "preset" | "weapon", label: string, options: [string, string][]) => (
-    <label>{label} <select value={filter[name]} onChange={(e) => set({ [name]: e.target.value })}><option value="">All</option>{options.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
+    <Select label={label} value={filter[name]} onChange={(v) => set({ [name]: v })}><option value="">All</option>{options.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</Select>
   );
   const attacks = [...new Set(models.map((m) => m.weapon))].filter(Boolean).map((v): [string, string] => [v, say(WEAPONS, v)]);
   const kinds = Object.keys(KIND_NAMES).filter((k) => models.some((m) => m.body === k) || k === filter.body), many = (k: string) => models.filter((m) => !k || m.body === k).length;
+  const colors = useMemo(() => roomColors(models), [models]), tile = (m: Model) => <Tile key={m.id} state={state} model={m} color={colors.get(m.id)!} job={changing.get(m.id)} />;
+  // gear needs less height, so it stands in rows of its own
+  const gear = shown.filter((m) => isItemKind(m.body)), living = shown.filter((m) => !isItemKind(m.body));
 
-  if (!models.length && !all.length) return (
-    <section className="empty">
-      <h1>Your library is empty</h1>
-      <p>Describe a character, a weapon or an item, add reference images, or both. It takes a few minutes. Characters arrive ready to walk, run and attack.</p>
-      <a className="button main" href="#/new">Make the first model</a>
-    </section>
-  );
   return (
-    <>
-      <form className="filters" role="search" onSubmit={(e) => e.preventDefault()}>
-        {kinds.length > 1 && <fieldset className="kinds"><legend className="hidden">Kind</legend>
-          {["", ...kinds].map((k) => <label key={k}><input type="radio" name="kind" checked={filter.body === k} onChange={() => set({ body: k })} /><span>{k ? PLURAL[k] : "All"} <small>{many(k)}</small></span></label>)}
-        </fieldset>}
-        <input type="search" aria-label="Search by name, description or tag" placeholder="Search by name, description or tag" value={filter.search} onChange={(e) => set({ search: e.target.value })} />
-        {presets.length > 1 && pick("preset", "Preset", presets.map((p) => [p.slug, p.name]))}
-        {attacks.length > 1 && pick("weapon", "Attack", attacks)}
+    <div className="page">
+      <form role="search" onSubmit={(e) => e.preventDefault()}>
+        <div className="top"><h1>Library</h1>
+          <label className="search"><Icon name="search" /><input type="search" aria-label="Search by name, description or tag" placeholder="Search by name, description or tag" value={filter.search} onChange={(e) => set({ search: e.target.value })} /></label></div>
+        <div className="filters">
+          {kinds.length > 1 && <fieldset className="chips"><legend className="hidden">Kind</legend>
+            {["", ...kinds].map((k) => <label key={k}><input type="radio" name="kind" checked={filter.body === k} onChange={() => set({ body: k })} /><span>{k ? PLURAL[k] : "All"} <small>{many(k)}</small></span></label>)}
+          </fieldset>}
+          <div className="picks">{presets.length > 1 && pick("preset", "Preset", presets.map((p) => [p.slug, p.name]))}{attacks.length > 1 && pick("weapon", "Attack", attacks)}</div>
+        </div>
       </form>
-      <ul className="grid">
+      {(making.length > 0 || living.length > 0) && <ul className="grid">
         {making.map((j) => (
           <li className="tile making" key={j.id}>
-            <a href={`#/model/${j.id}`}><Picture src={jobPicture(j)} /><strong>{j.description || "From images"}</strong></a>
+            <a href={`#/model/${j.id}`}><span className="picture"><Room color={MAKING} />{jobModel(j) ? <Cutout src={jobModel(j)!} edges w={328} h={380} instead={jobPicture(j)} /> : jobPicture(j) && <img className="plain" src={jobPicture(j)} alt="" />}</span>
+              <strong>{j.description || "From images"}</strong></a>
             <JobStatus job={j} held={state.held} />
           </li>
         ))}
-        {shown.map((m) => {
-          const v = m.versions.find((v) => v.n === m.current)!, newer = m.versions.some((x) => x.status === "draft" && x.n > m.current);
-          return (
-            <li className="tile" key={m.id}>
-              <a href={`#/model/${m.id}`}>
-                <Picture src={`/files/models/${m.id}/${m.current}/thumb.png`} />
-                <strong>{m.name}</strong>
-                <span className="hint">{presets.find((p) => p.slug === m.preset)?.name ?? m.preset}, {say(KIND_NAMES, m.body).toLowerCase()}</span>
-                <span className="count-line"><Facet />{count(v.triangles)}</span>
-                <span className="badges">
-                  {changing.has(m.id) && <span className="badge">{changing.get(m.id) === "running" ? "Changing" : changing.get(m.id) === "queued" ? "Change waiting" : "Change stopped"}</span>}
-                  {v.status === "draft" && <span className="badge">Draft</span>}
-                  {newer && <span className="badge">New version to review</span>}
-                  {v.problems.length > 0 && <span className="badge warn">{v.problems.length} {v.problems.length === 1 ? "problem" : "problems"}</span>}
-                </span>
-              </a>
-            </li>
-          );
-        })}
-      </ul>
+        {living.map(tile)}
+      </ul>}
+      {gear.length > 0 && <ul className="grid gear">{gear.map(tile)}</ul>}
       {!shown.length && !making.length && active && <section className="empty"><p>Nothing matches.</p><button onClick={() => set({ search: "", preset: "", body: "", weapon: "" })}>Show everything</button></section>}
-    </>
+    </div>
   );
 }
 
-function Picture({ src }: { src?: string }) { return <span className="picture">{src && <img src={src} alt="" loading="lazy" />}</span>; }
+function Tile({ state, model: m, color, job }: { state: State; model: Model; color: string; job?: string }) {
+  const v = m.versions.find((v) => v.n === m.current)!, newer = m.versions.some((x) => x.status === "draft" && x.n > m.current), files = `/files/models/${m.id}/${m.current}`;
+  const news = [job && (job === "running" ? "Changing" : job === "queued" ? "Change waiting" : "Change stopped"), v.status === "draft" && "Draft", newer && "New version to review"].filter(Boolean);
+  const preset = state.presets.length > 1 && (state.presets.find((p) => p.slug === m.preset)?.name ?? m.preset);
+  const about = [say(KIND_NAMES, m.body), v.weapon && say(WEAPONS, v.weapon).toLowerCase(), m.body === "item" && (v.held ? "held in the hand" : "stands on the floor"), preset].filter(Boolean).join(", ");
+  return (
+    <li className="tile">
+      <a href={`#/model/${m.id}`}>
+        <span className="picture"><Room color={color} /><Cutout src={`${files}/character.glb`} w={328} h={isItemKind(m.body) ? 260 : 380} instead={`${files}/thumb.png`} /></span>
+        <span className="line"><strong>{m.name}</strong><span className="count-line"><Facet />{count(v.triangles)}</span></span>
+        <span className="line"><span className={news.length ? "news" : "hint"}>{news.join(", ") || about}</span>{v.problems.length > 0 && <span className="problem">{v.problems.length} {v.problems.length === 1 ? "problem" : "problems"}</span>}</span>
+      </a>
+    </li>
+  );
+}

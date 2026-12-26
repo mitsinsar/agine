@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { Model, Version } from "../src/library.ts";
 import { clampTriangles } from "../src/options.ts";
-import { refreshNow, send, type State } from "./api.ts";
-import { Confirm, count as number, Facet, Images, JobStatus, jobPicture, plainImages, useAction } from "./parts.tsx";
+import { refreshNow, send, type Job, type State } from "./api.ts";
+import { Confirm, count as number, Facet, Icon, Images, jobModel, JobStatus, jobPicture, nameSize, plainImages, Room, roomStyle, Select, useAction } from "./parts.tsx";
+import { MAKING, roomColors } from "./rooms.ts";
 import { describeOptions } from "./options.tsx";
 import { Stage } from "./stage.tsx";
-import { Triangles } from "./triangles.tsx";
+import { Count, Slider } from "./triangles.tsx";
 import type { Held, Slot } from "./viewer.ts";
 import { KIND_NAMES, minutes, say, WEAPONS } from "./words.ts";
 
@@ -14,14 +15,20 @@ export function ModelPage({ state, id }: { state: State; id: string }) {
   if (model || making) seen.current = true;
   useEffect(() => { if (seen.current && !model && !making) location.hash = "#/"; }, [model, making]);
   if (model) return <Finished state={state} model={model} />;
-  if (making) return (
-    <div className="narrow">
-      <h1>{making.description || "From images"}</h1>
-      <JobStatus job={making} held={state.held} />
-      {jobPicture(making) && <img className="preview" src={jobPicture(making)} alt={making.rounds.some((r) => !r.error) ? "The latest build" : "Your reference"} />}
+  if (making) return <Making job={making} held={state.held} name={making.description || "From images"} />;
+  return <section className="empty"><p>This model is no longer in the library.</p><a className="button" href="#/">Back to the library</a></section>;
+}
+
+/** A model or a preset that is still being built: its newest build with every edge, and what is happening. */
+export function Making({ job, held, name }: { job: Job; held?: string; name: string }) {
+  const model = jobModel(job), picture = jobPicture(job);
+  return (
+    <div className="model">
+      {model ? <Stage name="The latest build" src={[model]} color={MAKING} edges><h1 className="name long">{name}</h1></Stage>
+        : <div className="stage" style={roomStyle(MAKING)}><Room color={MAKING} />{picture && <img className="reference" src={picture} alt="Your reference" />}<div className="wall"><h1 className="name long">{name}</h1></div></div>}
+      <div className="side"><section className="big"><h2>{job.status === "running" ? "Building" : "Build"}</h2><JobStatus job={job} held={held} /></section></div>
     </div>
   );
-  return <section className="empty"><p>This model is no longer in the library.</p><a className="button" href="#/">Back to the library</a></section>;
 }
 
 function Finished({ state, model }: { state: State; model: Model }) {
@@ -36,48 +43,48 @@ function Finished({ state, model }: { state: State; model: Model }) {
   useEffect(() => setWish({}), [v.n]);
   const chosen = (id?: string) => state.models.find((m) => m.id === id), shown = (id?: string): Held => { const m = chosen(id); return m ? `/files/models/${m.id}/${m.current}/character.glb` : id === "none" ? "none" : undefined; };
   const attack = wish.weapon ? chosen(wish.weapon)?.weapon || (wish.weapon === "none" ? "unarmed" : "one_handed") : v.weapon;
+  const color = roomColors(state.models).get(model.id)!;
   return (
     <div className="model">
-      <Stage name={model.name} weapon={attack} hold={{ weapon: shown(wish.weapon), shield: shown(wish.shield) }} src={`/files/models/${model.id}/${v.n}/character.glb`} />
+      <Stage name={model.name} color={color} cards weapon={attack} hold={{ weapon: shown(wish.weapon), shield: shown(wish.shield) }} src={[`/files/models/${model.id}/${v.n}/character.glb`]}>
+        <Title model={model} v={v} preset={preset?.name ?? model.preset} />
+      </Stage>
       <div className="side">
-        <Title model={model} />
-        <p className="hint">{say(KIND_NAMES, v.body)} in the {preset?.name ?? model.preset} style{v.weapon && `, ${say(WEAPONS, v.weapon).toLowerCase()}`}{v.body === "item" && (v.held ? ", held in the hand" : ", stands on the floor")}{v.weaponNote && `. ${v.weaponNote}`}</p>
-        <p className="count-line"><Facet />{number(v.triangles)} triangles{v.target && <span className="hint"> of {number(v.target)} chosen</span>}</p>
-
-        {model.versions.length > 1 && (
-          <div className="versions" role="group" aria-label="Versions">
-            {model.versions.map((x) => <button key={x.n} aria-pressed={x.n === v.n} onClick={() => setPicked(x.n)}>{x.n}{x.status === "draft" ? " draft" : x.n === model.current ? " current" : ""}</button>)}
-          </div>
-        )}
-        {v.request && <p>Changed: {v.request}</p>}
-        <div className="row">
-          {v.status === "draft" && <button className="main" disabled={act.busy} onClick={() => version("save")}>Save</button>}
-          {v.status === "draft" && <button disabled={act.busy} onClick={() => setAsking("discard")}>Discard</button>}
-          {v.status === "saved" && v.n !== model.current && <button disabled={act.busy} onClick={() => version("restore")}>Use this version</button>}
-        </div>
-        {act.error && <p className="problem" role="alert">{act.error}</p>}
-        {v.problems.length > 0 ? <div className="problems"><strong>Problems that are left</strong><ul>{v.problems.map((p) => <li key={p}>{p}</li>)}</ul></div> : <p>All checks passed.</p>}
-
         <section>
-          <h2>Change</h2>
+          {model.versions.length > 1 && (
+            <div className="chips" role="group" aria-label="Versions">
+              {model.versions.toReversed().map((x) => <button key={x.n} aria-pressed={x.n === v.n} onClick={() => setPicked(x.n)}>{x.n}{x.status === "draft" ? ", draft" : x.n === model.current ? ", current" : ""}</button>)}
+            </div>
+          )}
+          {v.request && <p>Changed: {v.request}</p>}
+          {v.problems.length > 0 ? <div className="problems"><strong>Problems that are left</strong><ul>{v.problems.map((p) => <li key={p}>{p}</li>)}</ul></div> : <p className="passed"><Icon name="check" />All checks passed</p>}
+          <div className="row wide">
+            {v.status === "draft" && <button className="main" disabled={act.busy} onClick={() => version("save")}>Save this version</button>}
+            {v.status === "draft" && <button disabled={act.busy} onClick={() => setAsking("discard")}>Discard</button>}
+            {v.status === "saved" && v.n !== model.current && <button className="main" disabled={act.busy} onClick={() => version("restore")}>Use this version</button>}
+          </div>
+          {act.error && <p className="problem" role="alert">{act.error}</p>}
+        </section>
+        <section>
+          <h2>{job ? "Changing" : "Ask for a change"}</h2>
           {job ? <><p>{job.request || "From images"}</p><JobStatus job={job} held={state.held} /></> : <Change model={model} v={v} />}
         </section>
         {v.body === "humanoid" && !job && <Hold state={state} model={model} v={v} wish={wish} onChange={setWish} />}
         <Export state={state} model={model} v={v} />
-        <details>
-          <summary>Details</summary>
+        <section>
+          <h2>Details</h2>
           <dl>
-            <dt>Description</dt><dd>{model.description || "From images"}</dd>
-            {v.note && <><dt>Claude's note</dt><dd>{v.note}</dd></>}
-            {v.options && <><dt>Options</dt><dd>{describeOptions(v.options)}</dd></>}
-            <dt>{v.body === "weapon" ? "Length" : "Height"}</dt><dd>{v.height.toFixed(2)} m</dd>
-            {v.speeds && <><dt>Speed that fits the feet</dt><dd>walk {v.speeds.walk.toFixed(1)} m/s, run {v.speeds.run.toFixed(1)} m/s</dd></>}
-            <dt>Made</dt><dd>{new Date(v.created).toLocaleString()}, {v.rounds} {v.rounds === 1 ? "build" : "builds"} in {minutes(v.seconds)}</dd>
-            <dt>Preset version</dt><dd>{model.presetVersion}</dd>
+            <div className="tall"><dt>Description</dt><dd>{model.description || "From images"}</dd></div>
+            {v.note && <div className="tall"><dt>Claude's note</dt><dd>{v.note}</dd></div>}
+            {v.options && <div className="tall"><dt>Options</dt><dd>{describeOptions(v.options)}</dd></div>}
+            <div><dt>{v.body === "weapon" ? "Length" : "Height"}</dt><dd>{v.height.toFixed(2)} m</dd></div>
+            {v.speeds && <><div><dt>Walking speed</dt><dd>{v.speeds.walk.toFixed(1)} m/s</dd></div><div><dt>Running speed</dt><dd>{v.speeds.run.toFixed(1)} m/s</dd></div></>}
+            <div><dt>Made</dt><dd>{v.rounds} {v.rounds === 1 ? "build" : "builds"} in {minutes(v.seconds)}</dd></div>
+            <div><dt>Date</dt><dd>{new Date(v.created).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</dd></div>
+            <div><dt>Preset version</dt><dd>{model.presetVersion}</dd></div>
           </dl>
-          <a href={`/files/models/${model.id}/${v.n}/character.blend`}>Download the Blender file</a>
-        </details>
-        <button className="quiet danger" onClick={() => setAsking("delete")}>Delete model</button>
+          <div className="row ends"><a href={`/files/models/${model.id}/${v.n}/character.blend`}>Download the Blender file</a><button className="link danger" onClick={() => setAsking("delete")}>Delete model</button></div>
+        </section>
       </div>
       {asking === "delete" && <Confirm title={`Delete ${model.name}?`} action="Move to Trash" onClose={() => setAsking(undefined)} onDo={() => send("DELETE", path)}>
         <p>{model.versions.length === 1 ? "The model moves" : `The model and its ${model.versions.length} versions move`} to the Trash.{job && " The change in progress is canceled."}</p></Confirm>}
@@ -95,12 +102,10 @@ function Hold({ state, model, v, wish, onChange }: { state: State; model: Model;
   const hands = things.filter((m) => m.body === "weapon" || (m.body === "item" && current(m).held)), shields = things.filter((m) => m.body === "shield");
   const make = () => run(async () => { await send("POST", `/api/models/${model.id}/gear`, { version: v.n, ...wish, requestId: requestId.current }); requestId.current = crypto.randomUUID(); });
   const pick = (slot: Slot, label: string, from: Model[]) => (
-    <label className="field">{label}
-      <select value={wish[slot] ?? ""} onChange={(e) => { const { [slot]: _, ...rest } = wish; onChange(e.target.value ? { ...rest, [slot]: e.target.value } : rest); }}>
-        <option value="">As it is</option><option value="none">Nothing</option>
-        {from.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-      </select>
-    </label>
+    <Select stacked label={label} value={wish[slot] ?? ""} onChange={(v) => { const { [slot]: _, ...rest } = wish; onChange(v ? { ...rest, [slot]: v } : rest); }}>
+      <option value="">As it is</option><option value="none">Nothing</option>
+      {from.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+    </Select>
   );
   return (
     <section>
@@ -108,17 +113,23 @@ function Hold({ state, model, v, wish, onChange }: { state: State; model: Model;
       <div className="pair">{pick("weapon", "Right hand", hands)}{pick("shield", "Left arm", shields)}</div>
       {!hands.length && !shields.length && <p className="hint">Weapons, shields and items you make in this style can go into these hands. <a href={`#/new?preset=${model.preset}&kind=weapon`}>Make a weapon</a></p>}
       {error && <p className="problem" role="alert">{error}</p>}
-      {(wish.weapon || wish.shield) && <div className="row"><button className="main" disabled={busy} onClick={make}>Make it a version</button><button onClick={() => onChange({})}>Put it back</button></div>}
+      {(wish.weapon || wish.shield) && <div className="row wide"><button className="main" disabled={busy} onClick={make}>Make it a version</button><button onClick={() => onChange({})}>Put it back</button></div>}
       {(wish.weapon || wish.shield) && <p className="hint">You are only trying it on. The new version is built and checked without Claude, which takes a few seconds.</p>}
     </section>
   );
 }
 
-function Title({ model }: { model: Model }) {
+function Title({ model, v, preset }: { model: Model; v: Version; preset: string }) {
   const [editing, setEditing] = useState(false), [name, setName] = useState(""), [tags, setTags] = useState(""), { busy, error, run } = useAction();
   if (!editing) return (
-    <div className="title"><div><h1>{model.name}</h1>{model.tags.length > 0 && <p className="tags">{model.tags.join(", ")}</p>}</div>
-      <button className="quiet" onClick={() => { setName(model.name); setTags(model.tags.join(", ")); setEditing(true); }}>Edit</button></div>
+    <>
+      <h1 className="name" style={nameSize(model.name)}>{model.name}</h1>
+      <p className="count-line big"><Facet />{number(v.triangles)} triangles</p>
+      {v.target && <p>{number(v.target)} chosen</p>}
+      <p>{say(KIND_NAMES, v.body)} in the {preset} style{v.weapon && `, ${say(WEAPONS, v.weapon).toLowerCase()}`}{v.body === "item" && (v.held ? ", held in the hand" : ", stands on the floor")}{v.weaponNote && `. ${v.weaponNote}`}</p>
+      {model.tags.length > 0 && <p>{model.tags.join(", ")}</p>}
+      <button className="glass" onClick={() => { setName(model.name); setTags(model.tags.join(", ")); setEditing(true); }}>Edit name and tags</button>
+    </>
   );
   return (
     <form className="edit" onSubmit={(e) => { e.preventDefault(); void run(async () => { await send("PATCH", `/api/models/${model.id}`, { name, tags: tags.split(",") }); await refreshNow(); setEditing(false); }); }}>
@@ -132,18 +143,19 @@ function Title({ model }: { model: Model }) {
 
 function Change({ model, v }: { model: Model; v: Version }) {
   const [request, setRequest] = useState(""), [images, setImages] = useState<string[]>([]), { busy, error, run } = useAction(), requestId = useRef(crypto.randomUUID());
-  const [triangles, setTriangles] = useState<number>(), start = triangles ?? v.target ?? v.triangles;
+  const [triangles, setTriangles] = useState<number>(), [counting, setCounting] = useState(false), start = triangles ?? v.target ?? v.triangles;
   const ask = () => run(() => send("POST", `/api/models/${model.id}/change`, { version: v.n, request, images: plainImages(images), ...(triangles && triangles !== v.target ? { triangles } : {}), requestId: requestId.current }));
   return (
     <form onSubmit={(e) => { e.preventDefault(); void ask(); }}>
-      <label className="field"><span className="hidden">What to change</span>
-        <textarea rows={2} value={request} placeholder={v.body === "humanoid" ? "Longer beard, smaller hammer" : v.body === "quadruped" ? "Bushier tail, darker back" : "Thicker, with a second gem"} onChange={(e) => setRequest(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void ask(); }} />
-      </label>
-      <Images images={images} onChange={setImages} />
-      <details className="more"><summary>Triangles{triangles !== undefined && <span className="count">{triangles.toLocaleString("en")}</span>}</summary><Triangles label="New number" value={clampTriangles(start, v.body)} body={v.body} onChange={setTriangles} /></details>
+      <div className="ask">
+        <textarea rows={2} aria-label="What to change" value={request} placeholder={v.body === "humanoid" ? "Longer beard, smaller hammer" : v.body === "quadruped" ? "Bushier tail, darker back" : "Thicker, with a second gem"} onChange={(e) => setRequest(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void ask(); }} />
+        <div className="row"><Images quiet label="Images" images={images} onChange={setImages} />
+          <button type="button" className="choose" aria-expanded={counting} onClick={() => setCounting(!counting)}><Icon name="triangle" />Triangles{triangles !== undefined && <span className="news">{number(triangles)}</span>}</button>
+          <button className="go" disabled={busy || (!request.trim() && !images.length && (!triangles || triangles === v.target))}>Ask</button></div>
+        {counting && <div className="triangles"><Count label="New number of triangles" value={clampTriangles(start, v.body)} body={v.body} onChange={setTriangles} /><Slider label="New number of triangles" value={clampTriangles(start, v.body)} body={v.body} onChange={setTriangles} /></div>}
+      </div>
       {error && <p className="problem" role="alert">{error}</p>}
-      <div className="row"><button disabled={busy || (!request.trim() && !images.length && (!triangles || triangles === v.target))}>Ask for this change</button>
-        <span className="hint">Makes a new version{model.versions.length > 1 ? ` from version ${v.n}` : ""}. This one stays.</span></div>
+      <p className="hint">Makes a new version{model.versions.length > 1 ? ` from version ${v.n}` : ""}. This one stays.</p>
     </form>
   );
 }
@@ -157,12 +169,12 @@ function Export({ state, model, v }: { state: State; model: Model; v: Version })
   return (
     <section>
       <h2>Export</h2>
-      <label className="field"><span className="hidden">Engine</span>
-        <select value={engine} onChange={(e) => setEngine(e.target.value)}>{state.engines.map((e) => <option key={e.id} value={e.id}>{e.name}{e.tested ? "" : " (untested)"}</option>)}</select>
-      </label>
+      <fieldset className="chips even"><legend className="hidden">Engine</legend>
+        {state.engines.map((e) => <label key={e.id}><input type="radio" name="engine" checked={e.id === engine} onChange={() => setEngine(e.id)} /><span>{e.id === "generic" ? "GLB" : e.name}</span></label>)}
+      </fieldset>
       {chosen && !chosen.tested && <p className="hint">This export has not been tried in {chosen.name} yet, so check it before you rely on it.</p>}
       {error && <p className="problem" role="alert">{error}</p>}
-      <div className="row"><button disabled={busy} onClick={() => make(false)}>{busy ? "Exporting" : "Download"}</button><button disabled={busy} onClick={() => make(true)}>Show in Finder</button></div>
+      <div className="row even"><button disabled={busy} onClick={() => make(false)}>{busy ? "Exporting" : "Download"}</button><button disabled={busy} onClick={() => make(true)}>Show in Finder</button></div>
     </section>
   );
 }

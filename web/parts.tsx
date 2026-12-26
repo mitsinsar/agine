@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { send, shrink, type Job } from "./api.ts";
+import { ink, tones } from "./rooms.ts";
 import { BODIES, say } from "./words.ts";
 
 /** Runs an action, shows that it is busy, and keeps the message if it fails. */
@@ -14,7 +15,42 @@ export function useAction() {
   return { busy, error, run, setError };
 }
 
-export function Images({ images, onChange }: { images: string[]; onChange: (images: string[]) => void }) {
+const ICONS = {
+  search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14M16 16l4.5 4.5", down: "m6 9 6 6 6-6", check: "m5 12.5 4.5 4.5L19 7.5", plus: "M12 5v14M5 12h14", close: "M6 6l12 12M18 6 6 18", menu: "M4 6h16M4 12h16M4 18h16",
+  pencil: "M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19zM14.5 6.5l3 3", image: "M20 11v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7M18 3v6M15 6h6M4 17l4.5-4.5L16 20M9 9h.01", triangle: "M12 4.5 21 20H3z",
+};
+export const Icon = ({ name }: { name: keyof typeof ICONS }) => <svg className="icon" viewBox="0 0 24 24" aria-hidden><path d={ICONS[name]} /></svg>;
+export const Logo = () => <svg className="logo" viewBox="0 0 28 28" aria-hidden><path fill="#ff9a7a" d="M14 1 1 27l13-8z" /><path fill="#f2603a" d="m14 1 13 26-13-8z" /><path fill="#b53a1c" d="m1 27 13-8 13 8z" /></svg>;
+/** The mark beside every number of triangles. */
+export const Facet = () => <svg className="facet" viewBox="0 0 11 10" aria-hidden><path d="M5.5 0 11 10H0z" /></svg>;
+export const count = (n: number) => n.toLocaleString("en");
+
+/** Colors for whatever stands in this room. */
+export const roomStyle = (color: string) => ({ "--room": color, "--ink": ink(color) }) as CSSProperties;
+/** The flat walls and floor that every model stands in. */
+export function Room({ color }: { color: string }) {
+  const [left, right, floor, corner] = tones(color);
+  return (
+    <svg className="room" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
+      <path fill={left} d="M0 0H100V100H0z" /><path fill={right} d="M62 0H100V72L46 66z" /><path fill={floor} d="M0 76 46 66 70 100H0z" /><path fill={corner} d="M46 66 100 72V100H70z" />
+    </svg>
+  );
+}
+
+/** A big name gets smaller when it is long, so that it still fits beside the model. */
+export const nameSize = (name: string) => ({ "--longest": Math.max(4, ...name.split(/\s+/).map((w) => w.length)), "--much": Math.max(1, name.length / 22) }) as CSSProperties;
+
+export function Select({ label, value, stacked, onChange, children }: { label: string; value: string; stacked?: boolean; onChange: (value: string) => void; children: ReactNode }) {
+  return (
+    <label className={stacked ? "select stacked" : "select"}><span>{label}</span>
+      <select value={value} style={{ "--label": `${label.length}ch` } as CSSProperties} onChange={(e) => onChange(e.target.value)}>{children}</select><Icon name="down" /></label>
+  );
+}
+export const Check = ({ on, onChange, children }: { on: boolean; onChange: (on: boolean) => void; children: ReactNode }) =>
+  <label className="check"><input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} />{children}</label>;
+
+/** Choosing or dropping reference images. `label` is what the empty box says. */
+export function Images({ images, label = "Choose images or drop them here, up to 6", quiet, onChange }: { images: string[]; label?: string; quiet?: boolean; onChange: (images: string[]) => void }) {
   const [over, setOver] = useState(false), [error, setError] = useState(""), input = useRef<HTMLInputElement>(null);
   const add = async (files: Iterable<File>) => {
     setError("");
@@ -25,25 +61,21 @@ export function Images({ images, onChange }: { images: string[]; onChange: (imag
     } catch (e) { setError((e as Error).message); }
   };
   return (
-    <div className={over ? "images over" : "images"}
+    <div className={`images${quiet ? " quiet" : ""}${over ? " over" : ""}`}
       onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
       onDrop={(e) => { e.preventDefault(); setOver(false); void add(e.dataTransfer.files); }}>
       {images.map((src, i) => (
         <span className="picked" key={src.slice(-60) + i}>
           <img src={src} alt={`Reference ${i + 1}`} />
-          <button type="button" aria-label={`Remove reference ${i + 1}`} onClick={() => onChange(images.filter((_, n) => n !== i))}>×</button>
+          <button type="button" aria-label={`Remove reference ${i + 1}`} onClick={() => onChange(images.filter((_, n) => n !== i))}><Icon name="close" /></button>
         </span>
       ))}
-      {images.length < 6 && <button type="button" className="quiet" onClick={() => input.current!.click()}>{images.length ? "Add more" : "Choose images"}</button>}
-      {!images.length && <span className="hint">or drop them here, up to 6</span>}
+      {images.length < 6 && <button type="button" className="choose" onClick={() => input.current!.click()}><Icon name="image" />{images.length ? "Add more" : label}</button>}
       <input ref={input} type="file" accept="image/*" multiple hidden onChange={(e) => { void add([...e.target.files ?? []]); e.target.value = ""; }} />
       {error && <p className="problem">{error}</p>}
     </div>
   );
 }
-/** The mark beside every number of triangles. */
-export const Facet = () => <svg className="facet" viewBox="0 0 12 11" aria-hidden><path d="M6 0 0 11h6z" /><path d="M6 0v11h6z" /></svg>;
-export const count = (n: number) => n.toLocaleString("en");
 
 export const plainImages = (images: string[]) => images.map((i) => i.slice(i.indexOf(",") + 1));
 
@@ -72,12 +104,23 @@ export function jobPicture(job: Job) {
   return n || job.images.length ? `/files/jobs/${job.id}?${n ?? 0}` : undefined;
 }
 
+/** The newest build in 3D, once there is one. */
+export function jobModel(job: Job) {
+  const n = job.rounds.findLast((r) => !r.error)?.n;
+  return n ? `/files/jobs/${job.id}/character.glb?${n}` : undefined;
+}
+/** One triangle for each build it may use. */
+export function Builds({ job }: { job: Job }) {
+  const most = job.maxBuilds ?? 6, now = Math.min(most, job.rounds.length + (job.status === "running" ? 1 : 0));
+  return <span className="builds" role="img" aria-label={`Build ${now} of at most ${most}`}>{Array.from({ length: most }, (_, i) => <svg key={i} className={i < now ? "on" : ""} viewBox="0 0 11 10"><path d="M5.5 0 11 10H0z" /></svg>)}</span>;
+}
+
 /** Appears after a minute, so a long step does not look stuck. */
 function Elapsed({ since }: { since?: number }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 10_000); return () => clearInterval(t); }, []);
   const minutes = since ? Math.floor((now - since) / 60_000) : 0;
-  return minutes > 0 && <span className="hint">, {minutes} {minutes === 1 ? "minute" : "minutes"} so far</span>;
+  return minutes > 0 && <>, {minutes} {minutes === 1 ? "minute" : "minutes"}</>;
 }
 
 /** What a job is doing, and the buttons that make sense right now. */
@@ -87,16 +130,17 @@ export function JobStatus({ job, held }: { job: Job; held?: string }) {
   const running = job.status === "running", last = job.rounds.at(-1);
   return (
     <div className="job">
-      <p className="step" aria-live="polite">{running && <span className="spinner" aria-hidden />}{running ? job.step ?? "Starting" : WORDS[job.status]}{running && <Elapsed since={job.stepSince} />}</p>
+      <Builds job={job} />
+      <p className={running ? "step on" : "step"} aria-live="polite">{running ? job.step ?? "Starting" : WORDS[job.status]}{running && <Elapsed since={job.stepSince} />}</p>
       {job.message && <p>{job.message}</p>}
       {job.status === "queued" && held && <p className="hint">Another job is paused. Continue or cancel that one first.</p>}
-      {running && last && <p className="hint">{job.rounds.length} of at most {job.maxBuilds ?? 6} builds. {last.error ? "The last one did not build." : last.failed.length ? `Last build: ${last.failed.length} ${last.failed.length === 1 ? "problem" : "problems"} to fix.` : "The last build passed every check."}</p>}
+      {running && last && <p className="hint last">{last.error ? "The last one did not build." : last.failed.length ? `Last build: ${last.failed.length} ${last.failed.length === 1 ? "problem" : "problems"} to fix.` : "The last build passed every check."}</p>}
       {error && <p className="problem" role="alert">{error}</p>}
       <div className="row">
         {["paused", "interrupted", "failed"].includes(job.status) && <button className="main" disabled={busy} onClick={() => go()}>{job.status === "failed" ? "Try again" : "Continue"}</button>}
         {job.status === "needs_body" && (job.bodies ?? ["humanoid"]).map((body) => <button key={body} disabled={busy} onClick={() => go({ body })}>Make it {say(BODIES, body).toLowerCase()}</button>)}
         {["paused", "interrupted", "failed"].includes(job.status) && job.bestRound && <button disabled={busy} onClick={() => run(() => send("POST", `/api/jobs/${job.id}/keep`))}>Keep the latest build</button>}
-        <button disabled={busy} onClick={() => job.bestRound ? setAsking(true) : run(end)}>{word}</button>
+        <button className="stop" disabled={busy} onClick={() => job.bestRound ? setAsking(true) : run(end)}>{word}</button>
       </div>
       {asking && <Confirm title={word === "Cancel" ? "Cancel this job?" : "Remove this job?"} action={word === "Cancel" ? "Cancel the job" : "Remove it"} onClose={() => setAsking(false)} onDo={end}>
         <p>What it has built so far is not kept.</p></Confirm>}

@@ -1,8 +1,9 @@
-import { StrictMode, useEffect, useState } from "react";
+import { StrictMode, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { useAppState } from "./api.ts";
 import { LibraryPage } from "./library.tsx";
-import { Facet } from "./parts.tsx";
+import { FirstPage } from "./first.tsx";
+import { Icon, Logo } from "./parts.tsx";
 import { ModelPage } from "./model.tsx";
 import { NewPage } from "./new.tsx";
 import { NewPresetPage, PresetPage, PresetsPage } from "./presets.tsx";
@@ -20,18 +21,23 @@ function useRoute() {
 }
 
 function App() {
-  const { state, lost } = useAppState(), [page, id = ""] = useRoute();
+  const { state, lost } = useAppState(), [page, id = ""] = useRoute(), menu = useRef<HTMLDetailsElement>(null);
+  const first = !page && state && !state.models.length && !state.jobs.some((j) => j.kind === "create");
+  useEffect(() => { if (menu.current) menu.current.open = false; }, [page, id]);
+  const links = <><a href="#/" aria-current={!page ? "page" : page === "model" ? "true" : undefined}>Library</a><a href="#/presets" aria-current={page === "presets" ? "page" : /preset/.test(page ?? "") ? "true" : undefined}>Presets</a></>, make = page !== "new" && page !== "new-preset" && !first;
   return (
-    <>
+    <div className={first ? "app over" : "app"}>
       <header>
-        <a className="brand" href="#/"><Facet />Agine</a>
-        <nav><a href="#/" aria-current={!page ? "page" : undefined}>Library</a><a href="#/presets" aria-current={page === "presets" ? "page" : undefined}>Presets</a></nav>
-        <a className="button main" href="#/new">New model</a>
+        <a className="brand" href="#/"><Logo />Agine</a>
+        <nav>{links}</nav>
+        {make && <a className="button main" href="#/new">New model</a>}
+        <details className="menu" ref={menu}><summary aria-label="Menu"><Icon name="menu" /></summary><nav>{links}<a href="#/new">New model</a></nav></details>
       </header>
       {lost && <p className="banner problem" role="alert">The connection to Agine is lost. If you closed it, start it again with npm start.</p>}
       {state?.problems.map((p) => <p className="banner problem" role="alert" key={p}>{p}</p>)}
       <main>
-        {!state ? <p className="hint">Loading</p>
+        {!state ? <p className="hint page">Loading</p>
+          : first ? <FirstPage state={state} />
           : page === "new" ? <NewPage state={state} />
           : page === "model" ? <ModelPage state={state} id={id} key={id} />
           : page === "presets" ? <PresetsPage state={state} />
@@ -39,7 +45,7 @@ function App() {
           : page === "preset" ? <PresetPage state={state} slug={id} key={id} />
           : <LibraryPage state={state} />}
       </main>
-    </>
+    </div>
   );
 }
 createRoot(document.getElementById("app")!).render(<StrictMode><App /></StrictMode>);

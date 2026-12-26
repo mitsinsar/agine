@@ -7,19 +7,19 @@ import type { ClaudeOptions } from "../src/claude.ts";
 import { startServer, type App } from "../src/server.ts";
 import { fakeBuild, fakePresetBuild } from "./helpers.ts";
 
-let home: string, app: App, problems: string[], shown: string[], prompts: string[];
+let home: string, app: App, problems: string[], shown: string[], prompts: string[], hangAfterBuild = false;
 const PNG = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.alloc(20)]).toString("base64");
 async function claude(o: ClaudeOptions) {
   prompts.push(o.prompt);
   o.signal!.throwIfAborted();
-  if (/\nhang\n/.test(o.prompt)) await new Promise((_, no) => o.signal!.addEventListener("abort", () => no(o.signal!.reason)));
+  if (/\nhang\n/.test(o.prompt) || (hangAfterBuild && o.prompt.includes("was built"))) await new Promise((_, no) => o.signal!.addEventListener("abort", () => no(o.signal!.reason)));
   if (!o.prompt.includes("was built") && o.prompt.includes("style.json")) for (const f of ["style.json", "parts.py", "STYLE.md", "slim.py", "stocky.py"]) writeFileSync(join(o.cwd, f), `${Math.random()}`);
   else if (!o.prompt.includes("was built")) writeFileSync(join(o.cwd, "character.py"), `# ${Math.random()}`);
   return { sessionId: "s-1", text: "ok", costUsd: 1 };
 }
 beforeEach(async () => {
   home = realpathSync(mkdtempSync(join(tmpdir(), "agine-")));
-  problems = []; shown = []; prompts = [];
+  problems = []; shown = []; prompts = []; hangAfterBuild = false;
   app = await startServer({
     home, port: 0, tools: { claude, build: fakeBuild, buildPreset: fakePresetBuild }, trash: async (p) => rmSync(p, { recursive: true }), setup: async () => problems, show: async (p) => { shown.push(p); },
     exporter: async (dir, engine) => { const zip = join(dir, `${engine}.zip`); writeFileSync(zip, "PK"); return { folder: dir, zip }; },
@@ -86,6 +86,26 @@ test("images are accepted by what they are, not by their name", async () => {
   const bad = (images: string[]) => call("POST", "/api/jobs", { preset: "xyz", description: "x", images });
   expect(await bad([Buffer.from("<svg onload=x>").toString("base64")])).toMatchObject({ status: 400 });
   expect((await bad(Array(7).fill(PNG))).text).toMatch(/6/);
+});
+
+test("the page brings its own fonts and pictures", async () => {
+  const css = (await call("GET", "/app.css")).text, fonts = [...css.matchAll(/url\("?(\/fonts\/[^")]+)/g)].map((m) => m[1]!);
+  expect(fonts.length).toBeGreaterThanOrEqual(4);
+  for (const f of fonts) expect(await call("GET", f)).toMatchObject({ status: 200, type: "font/woff2" });
+  expect(await call("GET", "/pictures/goblin.webp")).toMatchObject({ status: 200, type: "image/webp" });
+  expect((await call("GET", "/pictures/..%2findex.html")).status).toBe(404);
+  expect(css).not.toMatch(/@import|url\("?(https?:)?\/\//);
+});
+
+test("a build in progress can be seen in 3D", async () => {
+  hangAfterBuild = true;
+  await call("POST", "/api/jobs", { preset: "xyz", description: "an old smith" });
+  await until(async () => (await state()).jobs[0]?.rounds.length > 0);
+  const { id } = (await state()).jobs[0];
+  expect(await call("GET", `/files/jobs/${id}/character.glb`)).toMatchObject({ status: 200, type: "model/gltf-binary" });
+  expect(await call("GET", `/files/jobs/${id}`)).toMatchObject({ type: "image/png" });
+  expect((await call("GET", `/files/jobs/${id}/job.json`)).status).toBe(404);
+  await call("DELETE", `/api/jobs/${id}`);
 });
 
 test("mistakes are explained", async () => {

@@ -1,41 +1,69 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { matchColors, nearestDemo } from "../src/demos.ts";
 import { clampTriangles, fromSlider, isItemKind, LIMITS, toSlider } from "../src/options.ts";
-import { Facet } from "./parts.tsx";
-import { Viewer } from "./viewer.ts";
+import { Cutout } from "./cutout.tsx";
+import { Check, count, Facet, Icon, Room, roomStyle } from "./parts.tsx";
+import { DEMO_ROOM } from "./rooms.ts";
+import { parseCount, strip } from "./strip.ts";
+import { Viewer, type Box } from "./viewer.ts";
 
-const say = (n: number) => n.toLocaleString("en");
+type Props = { label?: string; value: number; body?: string; onChange: (triangles: number) => void };
 
-/** A slider with a number field for exact values. Whatever is typed, only numbers in range get out. */
-export function Triangles({ label = "Triangles", value, body, onChange }: { label?: string; value: number; body?: string; onChange: (triangles: number) => void }) {
-  const [typed, setTyped] = useState<string>(), id = useId(), [low, high] = LIMITS[isItemKind(body) ? "item" : "character"];
-  const type = (text: string) => { setTyped(text); const n = Number(text); if (text.trim() && n === clampTriangles(n, body)) onChange(n); };
-  const settle = () => { if (typed !== undefined && typed.trim()) onChange(clampTriangles(Number(typed), body)); setTyped(undefined); };
+/** The number itself, which can be typed. Only numbers in range get out. */
+export function Count({ label = "Triangles", value, body, onChange }: Props) {
+  const [typed, setTyped] = useState<string>(), text = typed ?? count(value);
+  const type = (t: string) => { setTyped(t); const n = parseCount(t); if (n !== undefined && n === clampTriangles(n, body)) onChange(n); };
+  const settle = () => { const n = typed === undefined ? undefined : parseCount(typed); if (n !== undefined) onChange(clampTriangles(n, body)); setTyped(undefined); };
   return (
-    <div className="triangles">
-      <label htmlFor={id}><Facet />{label}</label>
-      <input type="number" aria-label={`${label}, exact number`} min={low} max={high} value={typed ?? value} onChange={(e) => type(e.target.value)} onBlur={settle} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); settle(); } }} />
-      <input id={id} type="range" min={0} max={100} step={1} value={toSlider(value, body)} aria-valuetext={`${say(value)} triangles`} onChange={(e) => { setTyped(undefined); onChange(fromSlider(Number(e.target.value), body)); }} />
-      <span className="ends" aria-hidden><span>{say(low)}</span><span>{say(high)}</span></span>
+    <label className="number"><Facet />
+      <span className="typed"><span aria-hidden>{text || "0"}</span><input inputMode="numeric" aria-label={`${label}, exact number`} value={text} maxLength={9} onFocus={(e) => e.target.select()} onChange={(e) => type(e.target.value)} onBlur={settle}
+        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } if (e.key === "Escape") setTyped(undefined); }} /></span>
+      <Icon name="pencil" /></label>
+  );
+}
+
+/** A slider whose track gets finer, like the model does. */
+export function Slider({ label = "Triangles", value, body, onChange }: Props) {
+  const box = useRef<HTMLDivElement>(null), [w, setW] = useState(0), [low, high] = LIMITS[isItemKind(body) ? "item" : "character"], at = toSlider(value, body), h = 38;
+  useEffect(() => { const o = new ResizeObserver(([e]) => setW(Math.round(e!.contentRect.width))); o.observe(box.current!); return () => o.disconnect(); }, []);
+  const d = useMemo(() => strip(w, h).map((t) => t.d).join(""), [w]), edge = 6 + (w - 12) * at / 100;
+  return (
+    <div className="slider">
+      <div className="track" ref={box}>
+        {w > 0 && <svg viewBox={`0 0 ${w} ${h}`} width={w} height={h} aria-hidden><path d={d} opacity=".35" /><path d={d} style={{ clipPath: `inset(0 ${w - edge}px 0 0)` }} /></svg>}
+        <input type="range" aria-label={label} min={0} max={100} step={1} value={at} aria-valuetext={`${count(value)} triangles`} onChange={(e) => onChange(fromSlider(Number(e.target.value), body))} />
+      </div>
+      <div className="ends" aria-hidden><span>{count(low)}</span><span>{count(high)}</span></div>
     </div>
   );
 }
 
-/** A ready-made model at about this level of detail, in the colors of the preset. */
-export function Demo({ body = "humanoid", triangles, palette }: { body?: string; triangles: number; palette: Record<string, string> }) {
+export type DemoFigure = { body?: string; triangles: number };
+/** Ready-made models at about the chosen level of detail, in the colors of the preset. `top` and `foot` stand in the same room. */
+export function DemoStage({ figures, palette, color = DEMO_ROOM, layout, ends, top, foot }: {
+  figures: DemoFigure[]; palette: Record<string, string>; color?: string; layout: (w: number, h: number) => Box[]; /** Shows the lowest and highest number beside it. */ ends?: boolean; top?: ReactNode; foot?: ReactNode;
+}) {
   const canvas = useRef<HTMLCanvasElement>(null), viewer = useRef<Viewer>(undefined), [edges, setEdges] = useState(true), [error, setError] = useState("");
-  const demo = nearestDemo(body, triangles), key = JSON.stringify(palette), colors = useMemo(() => matchColors(palette), [key]);
-  useEffect(() => { const x = viewer.current = new Viewer(canvas.current!); return () => x.close(); }, []);
-  useEffect(() => { viewer.current!.recolor(colors); }, [colors]);
-  useEffect(() => { viewer.current!.showEdges(edges); }, [edges]);
-  useEffect(() => { setError(""); viewer.current!.load(demo.url).catch(() => setError("The demo could not be shown.")); }, [demo.url]);
+  const demos = figures.map((f) => nearestDemo(f.body, f.triangles)), key = JSON.stringify(palette), colors = useMemo(() => matchColors(palette), [key]), urls = demos.map((d) => d.url).join();
+  useEffect(() => { const x = viewer.current = new Viewer(canvas.current!, figures.length); x.layout = layout; return () => x.close(); }, []);
+  const each = (go: (f: Viewer["figures"][number], i: number) => unknown) => viewer.current!.figures.map(go);
+  useEffect(() => { each((f) => f.recolor(colors)); }, [colors]);
+  useEffect(() => { each((f) => f.showEdges(edges)); }, [edges]);
+  const shown = useRef<string[]>([]);
+  useEffect(() => {
+    const x = viewer.current!;
+    setError("");
+    demos.forEach((d, i) => { if (shown.current[i] !== d.url || !x.figures[i]!.root) { shown.current[i] = d.url; x.figures[i]!.load(d.url).catch(() => { if (viewer.current === x) setError("The demo could not be shown."); }); } });
+  }, [urls]);
+  const [low, high] = LIMITS[isItemKind(figures[0]!.body) ? "item" : "character"];
   return (
-    <figure className="demo">
-      <canvas ref={canvas} tabIndex={0} aria-label={`Demo model with about ${say(demo.triangles)} triangles. Drag or use the arrow keys to turn it.`} />
-      <figcaption>
-        {error ? <span className="problem" role="alert">{error}</span> : <span>Demo with about <strong>{say(demo.triangles)}</strong> triangles. Your model will look different.</span>}
-        <label className="check"><input type="checkbox" checked={edges} onChange={(e) => setEdges(e.target.checked)} /> Show edges</label>
-      </figcaption>
-    </figure>
+    <div className="stage demo" style={roomStyle(color)}>
+      <Room color={color} />
+      {ends && [low, high].map((n) => <span key={n} className={n === low ? "extreme low" : "extreme high"}><Cutout src={nearestDemo(figures[0]!.body, n).url} edges={edges} colors={colors} w={150} h={250} /></span>)}
+      <canvas ref={canvas} tabIndex={0} aria-label={`Demo model with about ${count(demos[0]!.triangles)} triangles. Drag or use the arrow keys to turn it.`} />
+      <div className="top">{top}<Check on={edges} onChange={setEdges}>Show edges</Check></div>
+      {error && <p className="problem note" role="alert">{error}</p>}
+      <div className="foot">{foot}</div>
+    </div>
   );
 }

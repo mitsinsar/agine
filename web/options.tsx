@@ -1,16 +1,16 @@
-import { useId, type ReactNode } from "react";
+import { Fragment, useId, type ReactNode } from "react";
 import { MOTION, OPTIONS_FOR, WORDS, type Motion, type Options } from "../src/options.ts";
-import { OPTION_NAMES, OPTION_WORDS, say, WEAPONS } from "./words.ts";
+import { OPTION_NAMES, OPTION_WORDS, say, WEAPON_CHIPS, WEAPONS } from "./words.ts";
 
 type Choices = readonly (readonly [string, string])[];
 /** One of a few choices. The first one, "Any", leaves it to Claude. */
 export function Choice({ label, value = "", choices, any = "Any", onChange }: { label: string; value?: string; choices: Choices; any?: string; onChange: (value: string | undefined) => void }) {
   const name = useId();
   return (
-    <fieldset className="choice"><legend>{label}</legend>
-      <div className="segments">{([["", any], ...choices] as Choices).map(([v, text]) => (
+    <div className="choice" role="radiogroup" aria-labelledby={`${name}l`}><span id={`${name}l`}>{label}</span>
+      <div className="chips small">{([["", any], ...choices] as Choices).map(([v, text]) => (
         <label key={v}><input type="radio" name={name} checked={value === v} onChange={() => onChange(v || undefined)} /><span>{text}</span></label>))}</div>
-    </fieldset>
+    </div>
   );
 }
 
@@ -19,22 +19,32 @@ const WAYS: [keyof Motion, string, string, string][] = [["stride", "Steps", "Sho
 export function Movement({ value = {}, start = {}, onChange }: { value?: Partial<Motion>; start?: Partial<Motion>; onChange: (motion: Partial<Motion> | undefined) => void }) {
   const set = (k: keyof Motion, v: number) => { const { [k]: _, ...rest } = value, next = v === (start[k] ?? 1) ? rest : { ...rest, [k]: v }; onChange(Object.keys(next).length ? next : undefined); };
   return (
-    <fieldset className="choice"><legend>Movement</legend>
-      <div className="ways">{WAYS.map(([k, label, less, more]) => (
-        <label key={k}><span>{label}</span><small>{less}</small><input type="range" min={MOTION[0]} max={MOTION[1]} step={.05} value={value[k] ?? start[k] ?? 1} onChange={(e) => set(k, Number(e.target.value))} /><small>{more}</small></label>))}</div>
+    <fieldset className="ways"><legend className="hidden">Movement</legend>
+      {WAYS.map(([k, label, less, more]) => (
+        <label key={k}><span>{label}</span><small>{less}</small><input type="range" min={MOTION[0]} max={MOTION[1]} step={.05} value={value[k] ?? start[k] ?? 1} onChange={(e) => set(k, Number(e.target.value))} /><small>{more}</small></label>))}
     </fieldset>
   );
 }
 
 export function Swatches({ palette, chosen, most, onChange }: { palette: Record<string, string>; chosen: string[]; most: number; onChange: (colors: string[]) => void }) {
   return (
-    <fieldset className="choice"><legend>Main colors <small>up to {most}</small></legend>
-      <div className="swatches">{Object.entries(palette).map(([name, hex]) => {
+    <div className="choice" role="group" aria-label={`Main colors, up to ${most}`}><span>Colors,<br />up to {most}</span>
+      <div><div className="swatches">{Object.entries(palette).map(([name, hex]) => {
         const on = chosen.includes(name), text = name.replaceAll("_", " ");
-        return <label key={name} title={text} style={{ background: `#${hex}` }}><input type="checkbox" checked={on} disabled={!on && chosen.length >= most} onChange={() => onChange(on ? chosen.filter((c) => c !== name) : [...chosen, name])} /><span className="hidden">{text}</span></label>;
+        return <label key={name} title={text} ><input type="checkbox" checked={on} disabled={!on && chosen.length >= most} onChange={() => onChange(on ? chosen.filter((c) => c !== name) : [...chosen, name])} /><i style={{ background: `#${hex}` }} /><span className="hidden">{text}</span></label>;
       })}</div>
-      {chosen.length > 0 && <p className="hint">{chosen.map((c) => c.replaceAll("_", " ")).join(", ")}</p>}
-    </fieldset>
+      {chosen.length > 0 && <p className="hint">{chosen.map((c) => c.replaceAll("_", " ")).join(", ")}</p>}</div>
+    </div>
+  );
+}
+
+/** Every color of a style as a row of triangles. */
+export function PaletteStrip({ palette }: { palette: Record<string, string> }) {
+  const all = Object.entries(palette), w = 40, step = 22, name = (n: string) => n.replaceAll("_", " ");
+  return (
+    <svg className="palette" viewBox={`-1 -1 ${step * (all.length - 1) + w + 2} 46`} role="img" aria-label={`Colors: ${all.map(([n]) => name(n)).join(", ")}`}>
+      {all.map(([n, hex], i) => <path key={n} fill={`#${hex}`} d={i % 2 ? `M${i * step} 0h${w}l${-w / 2} 44z` : `M${i * step} 44h${w}l${-w / 2} -44z`}><title>{name(n)}</title></path>)}
+    </svg>
   );
 }
 
@@ -45,13 +55,13 @@ const yesNo = (value: boolean | undefined) => value === undefined ? undefined : 
 export function ModelOptions({ body, options, palette, motion, onChange }: { body?: string; options: Options; palette: Record<string, string>; motion?: Partial<Motion>; onChange: (options: Options) => void }) {
   const can = OPTIONS_FOR[body ?? "humanoid"] ?? [], set = <K extends keyof Options>(k: K, v: Options[K] | undefined) => { const { [k]: _, ...rest } = options; onChange(v === undefined ? rest : { ...rest, [k]: v }); };
   const parts: Partial<Record<keyof Options, ReactNode>> = {
-    weapon: <Choice label="Weapon" value={options.weapon} choices={WORDS.weapon.filter((w) => body !== "weapon" || w !== "unarmed").map((w) => [w, say(WEAPONS, w)] as const)} onChange={(v) => set("weapon", v as Options["weapon"])} />,
+    weapon: <Choice label="Weapon" value={options.weapon} choices={WORDS.weapon.filter((w) => body !== "weapon" || w !== "unarmed").map((w) => [w, WEAPON_CHIPS[w]!] as const)} onChange={(v) => set("weapon", v as Options["weapon"])} />,
     shield: <Choice label="Shield" value={yesNo(options.shield)} choices={[["yes", "Yes"], ["no", "No"]]} onChange={(v) => set("shield", v === undefined ? undefined : v === "yes")} />,
-    held: <Choice label="Use" value={yesNo(options.held)} choices={[["yes", "Held in the hand"], ["no", "Stands on the floor"]]} onChange={(v) => set("held", v === undefined ? undefined : v === "yes")} />,
+    held: <Choice label="Use" value={yesNo(options.held)} choices={[["yes", "Held in the hand"], ["no", "On the floor"]]} onChange={(v) => set("held", v === undefined ? undefined : v === "yes")} />,
     colors: <Swatches palette={palette} chosen={options.colors ?? []} most={3} onChange={(c) => set("colors", c.length ? c : undefined)} />,
     motion: <Movement value={options.motion} start={motion} onChange={(m) => set("motion", m)} />,
   };
-  return <>{can.map((k) => <div key={k}>{parts[k] ?? <Choice label={say(OPTION_NAMES, k)} value={options[k] as string | undefined} choices={words(k as keyof typeof WORDS)} onChange={(v) => set(k, v as never)} />}</div>)}</>;
+  return <>{can.map((k) => <Fragment key={k}>{parts[k] ?? <Choice label={say(OPTION_NAMES, k)} value={options[k] as string | undefined} choices={words(k as keyof typeof WORDS)} onChange={(v) => set(k, v as never)} />}</Fragment>)}</>;
 }
 
 /** The choices in words, for the details of a finished model. */
