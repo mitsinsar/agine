@@ -7,6 +7,10 @@ import bpy
 import numpy as np
 from mathutils import Matrix
 
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from agine import items, rig as people
+
 GEAR = ("weapon", "shield")
 CELL = 8                                # pixels per palette color, so scaling and compression cannot mix neighbors
 LOOPS = {"idle", "walk", "run"}
@@ -28,8 +32,9 @@ ENGINES = {
    Shields go on the "shield" node in the same way."""),
 }
 
-def _steps(profile, can_hold):
-    steps = profile["steps"] + ([profile["gear"]] if can_hold else [])
+def _steps(profile, can_hold): return _numbered(profile, profile["steps"] + ([profile["gear"]] if can_hold else []))
+
+def _numbered(profile, steps):
     return "\n".join(([profile["note"]] if "note" in profile else []) + [f"{i}. {s}" for i, s in enumerate(steps, 1)])
 
 def _enlarge_palette(objects, out):
@@ -79,12 +84,12 @@ def _write_glb(path, gltf, rest):
     text += b" " * (-len(text) % 4)
     with open(path, "wb") as f: f.write(struct.pack("<4sIIII", b"glTF", 2, 20 + len(text) + len(rest), len(text), 0x4E4F534A) + text + rest)
 
-def _in_bone_space(ob, rig):
+def _in_bone_space(ob, rig, name, first=Matrix.Identity(4)):
     """A copy of the gear that sits right when it is made a child of the bone without any offset."""
-    bone = rig.data.bones[ob.parent_bone].matrix_local
+    bone = rig.data.bones[name].matrix_local
     turn = Matrix.Rotation(np.pi / 2, 4, "X")            # undoes the turn from Z up to Y up that both file formats make
     copy = bpy.data.objects.new(ob.name + "_file", ob.data.copy())
-    copy.data.transform(turn @ bone.inverted() @ Matrix.Translation(bone.translation))
+    copy.data.transform(turn @ bone.inverted() @ Matrix.Translation(bone.translation) @ first)
     bpy.context.scene.collection.objects.link(copy)
     return copy
 
@@ -107,19 +112,58 @@ def verify(path, bones, clips, objects):
     have = {a.name for a in bpy.data.actions}
     need(all(any(c in a for a in have) for c in clips), f"clips are missing, it has {sorted(have)}")
 
+HOLD = {                                # how to put something that was made on its own into a hand
+    "unity": """Make {file} a child of the "{bone}" bone of any character from Agine, with position and rotation 0 and scale 1.""",
+    "unreal": """Import {file} as a Static Mesh. In the character's skeleton, add a socket to the "{bone}" bone and attach the mesh there.""",
+    "godot": """Under a character's skeleton, add a BoneAttachment3D for the "{bone}" bone, and put {file} under it with no offset.""",
+    "generic": """Make {file} a child of the "{bone}" bone of any character from Agine, with no offset.""",
+}
+
+def export_item(scene, meta, out, engine):
+    """One file: in the space of the bone that holds it, or standing on its own."""
+    profile, name, bone = ENGINES[engine], meta["body"], items.slot(meta)
+    file, ob = f"{name}.{profile['kind']}", scene.objects["item"]
+    _enlarge_palette([ob], out)
+    if bone:
+        arm = people.skeleton(people.measure(leg=.62, shoulder_x=.25, torso=.44, arm=.56, hip_x=.11), "rig")          # bones point the same way in every build
+        copy = _in_bone_space(ob, arm, bone, items.into_hand(meta))
+    else:
+        copy = ob.copy()
+        scene.collection.objects.link(copy)
+        copy.matrix_world = Matrix.Identity(4)
+    ob.name, copy.name = "original", name
+    _write(os.path.join(out, file), [copy], False)
+    steps = ["Copy this folder into your project."] if engine != "generic" else []
+    steps.append(HOLD[engine].format(file=file, bone=bone) if bone else f"Place {file} in your scene. Its origin is at the bottom, in the middle, so it stands on the floor at height 0.")
+    if meta["weapon_type"]: steps.append(f"When a character holds it, play the clip attack_{meta['weapon_type']}, which every human-shaped character has.")
+    if bone and name != "shield": steps.append("If the character already has a weapon, hide weapon_model first.")
+    elif bone: steps.append("If the character already has a shield, hide shield_model first.")
+    with open(os.path.join(out, "info.json"), "w", encoding="utf-8") as f:
+        json.dump({"name": meta["name"], "engine": engine, "kind": name, "file": file, **({"attach": bone} if bone else {}), **({"attack": f"attack_{meta['weapon_type']}"} if meta["weapon_type"] else {})}, f, indent=1)
+    with open(os.path.join(out, "README.txt"), "w", encoding="utf-8") as f:
+        f.write(f"""{meta['name']}, made for {engine.capitalize() if engine != 'generic' else 'any engine that reads GLB'}
+
+{_numbered(profile, steps)}
+
+Colors come from palette.png, which is also inside the model file.
+""")
+    verify(os.path.join(out, file), 0, set(), {name})
+
 def export(blend, out, engine):
     profile = ENGINES[engine]
     kind = profile["kind"]
     bpy.ops.wm.open_mainfile(filepath=blend, use_scripts=False)
     scene = bpy.context.scene
-    meta, rig, body = json.loads(scene["agine_meta"]), scene.objects["rig"], scene.objects["body"]
+    meta = json.loads(scene["agine_meta"])
+    if meta.get("body") in items.KINDS: return export_item(scene, meta, out, engine)
+    rig, body = scene.objects["rig"], scene.objects["body"]
     gear = {n: scene.objects[n] for n in GEAR if n in scene.objects}
     speeds = rig["speeds"].to_dict()
     scene.frame_set(0)
     _enlarge_palette([body, *gear.values()], out)
     files = {}
     for n, ob in gear.items():
-        copy = _in_bone_space(ob, rig)
+        copy = _in_bone_space(ob, rig, ob.parent_bone)
         ob.name, copy.name = f"{n}_model", n
         files[f"{n}.{kind}"] = copy
     for b in rig.data.bones: b.name = b.name.replace(".", "_")

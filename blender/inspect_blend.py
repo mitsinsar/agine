@@ -29,7 +29,7 @@ def inspect(blend, out, preset_dir):
         "height": round(max(v.co.z for v in body.data.vertices), 2), "speeds": rig["speeds"].to_dict()}
     with open(os.path.join(out, "report.json"), "w", encoding="utf-8") as f: json.dump(report, f, indent=1)
 
-if __name__ == "__main__":
+def main(inspect):
     blend_path, out_dir, preset_path = (os.path.realpath(p) for p in sys.argv[sys.argv.index("--") + 1:][:3])
     try:
         inspect(blend_path, out_dir, preset_path)
@@ -37,3 +37,5 @@ if __name__ == "__main__":
         traceback.print_exc()
         print("AGINE_ERROR " + json.dumps({"type": "AppError", "message": f"{type(e).__name__}: {e}", "line": None}), flush=True)
         sys.exit(1)
+
+if __name__ == "__main__": main(inspect)

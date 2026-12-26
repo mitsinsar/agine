@@ -9,27 +9,29 @@ export type Check = {
   frames: Record<string, number[]>; warn_only: boolean;
 };
 export type Report = {
-  ok: boolean; checks: Check[]; triangles: number; height: number; speeds: { walk: number; run: number };
-  meta: { name: string; tags: string[]; weapon_type: string; weapon_note?: string; body?: string; gear?: string[]; preset: string; preset_version: number };
+  ok: boolean; checks: Check[]; triangles: number; height: number; /** Only for what walks. */ speeds?: { walk: number; run: number };
+  meta: { name: string; tags: string[]; weapon_type: string; weapon_note?: string; body?: string; /** For an item: whether a character can hold it. */ held?: boolean; gear?: string[]; preset: string; preset_version: number };
 };
 export type BuildError = { type: string; message: string; line?: number };
 export type BuildResult = { ok: true; dir: string; report: Report } | { ok: false; error: BuildError };
-export type BuildOptions = { jobDir: string; outDir: string; presetDir: string; signal?: AbortSignal; timeoutMs?: number };
+export type BuildOptions = { jobDir: string; outDir: string; presetDir: string; /** Builds <jobDir>/item.py: a weapon, shield or item on its own. */ item?: boolean; signal?: AbortSignal; timeoutMs?: number };
 
 // the program itself, not the Homebrew wrapper script, so the sandbox can forbid starting anything else
 export const BLENDER = "/Applications/Blender.app/Contents/MacOS/Blender";
 const MARK = "AGINE_ERROR ";
 
+/** What Claude writes. In a finished version both are kept as character.py, so every version has the same files. */
+export const scriptName = (item?: boolean) => item ? "item.py" : "character.py";
+
 /** Builds <jobDir>/character.py into outDir, then checks and renders it. Generated code can only touch outDir. */
 export async function buildAndInspect(o: BuildOptions): Promise<BuildResult> {
   mkdirSync(o.outDir, { recursive: true });
-  const kit = realpathSync(KIT), own = join(o.presetDir, "kit"), buildKit = existsSync(own) ? realpathSync(own) : kit;       // an approved preset keeps its own
+  const kit = realpathSync(KIT), own = join(o.presetDir, "kit"), buildKit = !o.item && existsSync(own) ? realpathSync(own) : kit;       // an approved preset keeps its own
   const out = realpathSync(o.outDir), preset = realpathSync(o.presetDir), blend = join(out, "character.blend");
-  copyFileSync(join(o.jobDir, "character.py"), join(out, "character.py"));
-  
+  copyFileSync(join(o.jobDir, scriptName(o.item)), join(out, "character.py"));
   const steps = [
-    { name: "build", kit: buildKit, args: ["-P", join(buildKit, "build.py"), "--", out, preset], makes: blend },
-    { name: "inspect", kit, args: ["--disable-autoexec", "-P", join(kit, "inspect_blend.py"), "--", blend, out, preset], makes: join(out, "report.json") },
+    { name: "build", kit: buildKit, args: ["-P", join(buildKit, o.item ? "build_item.py" : "build.py"), "--", out, preset], makes: blend },
+    { name: "inspect", kit, args: ["--disable-autoexec", "-P", join(kit, o.item ? "inspect_item.py" : "inspect_blend.py"), "--", blend, out, preset], makes: join(out, "report.json") },
   ];
   for (const step of steps) {
     rmSync(step.makes, { force: true, recursive: true });          // also anything the generated code may have put there

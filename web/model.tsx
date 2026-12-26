@@ -65,7 +65,7 @@ function Finished({ state, model }: { state: State; model: Model }) {
             <dt>Triangles</dt><dd>{v.triangles.toLocaleString("en")}{v.target && ` of ${v.target.toLocaleString("en")} chosen`}</dd>
             {v.options && <><dt>Options</dt><dd>{describeOptions(v.options)}</dd></>}
             <dt>Height</dt><dd>{v.height.toFixed(2)} m</dd>
-            <dt>Speed that fits the feet</dt><dd>walk {v.speeds.walk.toFixed(1)} m/s, run {v.speeds.run.toFixed(1)} m/s</dd>
+            {v.speeds && <><dt>Speed that fits the feet</dt><dd>walk {v.speeds.walk.toFixed(1)} m/s, run {v.speeds.run.toFixed(1)} m/s</dd></>}
             <dt>Made</dt><dd>{new Date(v.created).toLocaleString()}, {v.rounds} {v.rounds === 1 ? "build" : "builds"} in {minutes(v.seconds)}</dd>
             <dt>Preset version</dt><dd>{model.presetVersion}</dd>
           </dl>

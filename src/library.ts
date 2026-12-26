@@ -7,8 +7,8 @@ import { jobDir, type JobState } from "./job.ts";
 import type { Options } from "./options.ts";
 
 export type Version = {
-  n: number; status: "draft" | "saved"; created: string; jobId: string; request?: string; note?: string; weapon: string; body: string; weaponNote?: string;
-  problems: string[]; triangles: number; /** What the owner chose. */ target?: number; options?: Options; height: number; speeds: { walk: number; run: number }; rounds: number; seconds: number; costUsd: number;
+  n: number; status: "draft" | "saved"; created: string; jobId: string; request?: string; note?: string; weapon: string; body: string; weaponNote?: string; /** For an item: whether a character can hold it. */ held?: boolean;
+  problems: string[]; triangles: number; /** What the owner chose. */ target?: number; options?: Options; height: number; speeds?: { walk: number; run: number }; rounds: number; seconds: number; costUsd: number;
 };
 export type Model = {
   id: string; name: string; description: string; tags: string[]; preset: string; presetVersion: number;
@@ -64,7 +64,7 @@ export class Library {
     const version: Version = {
       n, status: "draft", created: now, jobId: job.id, weapon: report.meta.weapon_type, body: report.meta.body ?? "humanoid", ...(job.request ? { request: job.request } : {}), ...(job.note ? { note: job.note } : {}),
       ...(report.meta.weapon_note ? { weaponNote: report.meta.weapon_note } : {}),
-      problems: [...new Set([...report.checks.filter((c) => !c.ok && !c.warn_only), ...job.rounds.find((r) => r.n === job.bestRound)?.failed ?? []].map((c) => c.detail))], ...(job.triangles ? { target: job.triangles } : {}), ...(job.options ? { options: job.options } : {}), triangles: report.triangles, height: report.height, speeds: report.speeds,
+      problems: [...new Set([...report.checks.filter((c) => !c.ok && !c.warn_only), ...job.rounds.find((r) => r.n === job.bestRound)?.failed ?? []].map((c) => c.detail))], ...(job.triangles ? { target: job.triangles } : {}), ...(job.options ? { options: job.options } : {}), triangles: report.triangles, height: report.height, ...(report.speeds ? { speeds: report.speeds } : {}), ...(report.meta.held !== undefined ? { held: report.meta.held } : {}),
       rounds: job.rounds.length, seconds: job.seconds, costUsd: job.costUsd,
     };
     const model: Model = old ?? {

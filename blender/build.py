@@ -94,7 +94,7 @@ def build(job, preset_dir):
         "preset": preset["name"], "preset_version": preset["version"], "measure": b})
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(job, "character.blend"))
 
-if __name__ == "__main__":
+def main(build):
     job_dir, preset_path = (os.path.realpath(p) for p in sys.argv[sys.argv.index("--") + 1:][:2])
     bpy.ops.wm.read_factory_settings(use_empty=True)
     try:
@@ -106,3 +106,5 @@ if __name__ == "__main__":
         traceback.print_exc()
         print("AGINE_ERROR " + json.dumps({"type": "AppError", "message": f"{type(e).__name__}: {e}", "line": None}), flush=True)
         sys.exit(1)
+
+if __name__ == "__main__": main(build)

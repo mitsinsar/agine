@@ -3,12 +3,12 @@ import { join } from "node:path";
 import { bodiesOf, continueJob, createChange, createJob, createPresetChange, createPresetJob, isPreset, jobDir, passed, saveJob, type Image, type JobState, type Tools } from "./job.ts";
 import type { Library } from "./library.ts";
 import { presetSources } from "./preset-build.ts";
-import type { Options, PresetOptions } from "./options.ts";
+import { isItemKind, type Options, type PresetOptions } from "./options.ts";
 import { slugOf, type Presets } from "./presets.ts";
 
 const ENDED = new Set(["done", "done_with_problems"]);
 
-function checkBody(body: string | undefined, allowed: string[]) { if (body !== undefined && !allowed.includes(body)) throw new Error("This preset cannot make that body."); }
+function checkBody(body: string | undefined, allowed: string[]) { if (body !== undefined && !isItemKind(body) && !allowed.includes(body)) throw new Error("This preset cannot make that body."); }
 
 /** Runs jobs one at a time. The files on disk are the record, so the app can stop at any moment. */
 export class Queue {
@@ -70,7 +70,7 @@ export class Queue {
     if ([...this.jobs.values()].some((j) => j.modelId === m.id)) throw new Error("A change to this model is already in progress. Finish or cancel it first.");
     const script = readFileSync(join(this.library.versionDir(m.id, o.version), "character.py"), "utf8");
     const request = o.request.trim() || !o.triangles ? o.request : `Use about ${o.triangles.toLocaleString("en-US")} triangles.`;
-    return this.add(createChange({ ...o, request, triangles: o.triangles ?? v.target, options: v.options, home: this.home, presetDir: this.presets.dir(m.preset, m.presetVersion), preset: m.preset, script, model: m }));
+    return this.add(createChange({ ...o, request, triangles: o.triangles ?? v.target, options: v.options, ...(isItemKind(v.body) ? { body: v.body } : {}), home: this.home, presetDir: this.presets.dir(m.preset, m.presetVersion), preset: m.preset, script, model: m }));
   }
 
   createPreset(o: { name: string; description: string; images?: Image[]; options?: PresetOptions; requestId?: string }) {

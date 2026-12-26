@@ -12,7 +12,7 @@ def _direction(azimuth):
     a = math.radians(-azimuth)
     return Vector((math.sin(a), -math.cos(a), .24)).normalized()        # from the character toward the camera
 
-def _setup(scene):
+def setup(scene):
     cam = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
     cam.data.type = "ORTHO"
     scene.collection.objects.link(cam)
@@ -35,6 +35,7 @@ def _setup(scene):
     return cam, lights
 
 def _pose(scene, rig, clip, frame):
+    if not rig: return                                                  # an item on its own does not move
     for t in rig.animation_data.nla_tracks: t.mute = t.name != clip
     scene.frame_set(frame)
 
@@ -85,12 +86,14 @@ def _save(tiles, columns, path):
     im.save()
     bpy.data.images.remove(im)
 
+def sheet(scene, rig, camera, shots, size, columns, folder, name):
+    _save(_shoot(scene, rig, *camera, shots, size, folder), columns, os.path.join(folder, name))
+
 def render_all(scene, meta, folder):
-    rig = scene.objects["rig"]
-    cam, lights = _setup(scene)
+    rig, camera = scene.objects["rig"], setup(scene)
     attack, clips = bodies.attack_of(meta), bodies.of(meta).clips
     motion = [(clip, f, az) for clip in ("walk", "run") for f, az in zip((0, clips[clip] // 4, clips[clip] // 2, clips[clip] * 3 // 4), (90, 35, 90, 35))]
     motion += [(attack, f, 35) for f in bodies.ATTACK_FRAMES[attack]]
-    _save(_shoot(scene, rig, cam, lights, STILLS, 400, folder), 4, os.path.join(folder, "still.png"))
-    _save(_shoot(scene, rig, cam, lights, motion, 400, folder), 4, os.path.join(folder, "motion.png"))
-    _save(_shoot(scene, rig, cam, lights, [("idle", 0, 35)], 512, folder), 1, os.path.join(folder, "thumb.png"))
+    sheet(scene, rig, camera, STILLS, 400, 4, folder, "still.png")
+    sheet(scene, rig, camera, motion, 400, 4, folder, "motion.png")
+    sheet(scene, rig, camera, [("idle", 0, 35)], 512, 1, folder, "thumb.png")

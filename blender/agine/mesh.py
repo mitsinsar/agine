@@ -8,8 +8,8 @@ def T(x=0, y=0, z=0): return Matrix.Translation((x, y, z))
 def R(degrees, axis): return Matrix.Rotation(math.radians(degrees), 4, axis)
 
 class Model:
-    def __init__(self, palette):
-        self.palette = palette
+    def __init__(self, palette, tag=""):
+        self.palette, self.tag = palette, tag                   # tag: keeps the materials of two palettes in one file apart
         self.points, self.weights, self.faces = [], [], []      # faces: (indices, color, part)
         self.parts = 0
 
@@ -90,9 +90,9 @@ class Model:
         self._add(pts, ws, faces, colors)
 
     def _materials(self):
-        image = bpy.data.images.get("palette") or self.palette.image("palette")
+        image = bpy.data.images.get(self.tag + "palette") or self.palette.image(self.tag + "palette")
         out = []
-        for name, metal in (("matte", False), ("metal", True)):
+        for name, metal in ((self.tag + "matte", False), (self.tag + "metal", True)):
             mat = bpy.data.materials.get(name)
             if not mat:
                 mat = bpy.data.materials.new(name)

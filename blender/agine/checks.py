@@ -308,9 +308,9 @@ def _loose(c):
     more = f"; and {len(notes) - 4} more" if len(notes) > 4 else ""
     return _result("loose_parts", not notes, len(notes), 0, "groups", "; ".join(notes[:4]) + more or "every part is attached")
 
-def _palette(c, palette):
+def palette_used(objects, palette):
     n, bad = len(palette), 0
-    for ob in (c.body, *c.gear.values()):
+    for ob in objects:
         uv = ob.data.uv_layers[0].uv
         for poly in ob.data.polygons:
             for l in poly.loop_indices:
@@ -338,7 +338,7 @@ def run_checks(scene, budget, palette, target=None):
         _result("leg_reach", short[worst] * CM <= REACH, short[worst] * CM, REACH, "cm", f"legs fall {short[worst] * CM:.1f} cm short in {worst}"),
         _loose(c),
         _result("weights", unweighted == 0, unweighted, 0, "points", f"{unweighted} points follow no bone" if unweighted else "every point follows a bone"),
-        _palette(c, palette),
+        palette_used((c.body, *c.gear.values()), palette),
         _result("triangles", tris <= budget, tris, budget, "triangles", f"{tris} of {budget} triangles"),
         _result("clips", not wrong, len(wrong), 0, "clips", f"missing or wrong length: {', '.join(wrong)}" if wrong else f"all {len(clips)} clips are present"),
     ] + ([triangles_used(tris, target)] if target else [])
