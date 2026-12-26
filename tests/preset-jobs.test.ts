@@ -173,3 +173,15 @@ test("a change starts from the version the owner is looking at", async () => {
   queue.changePreset({ slug: "dark-sea", request: "bluer", from: "approved" }); await idle();
   expect(seen).toBe("approved parts");
 });
+
+test("what the owner chose reaches Claude and the first draft, but does not stand in the way of later changes", async () => {
+  const chosen = { head: "large", proportions: "short", shapes: "round", colors: [{ name: "deep_sea", value: "102030" }], motion: { bounce: 1.3 }, triangles: 1500, itemTriangles: 200 } as const;
+  queue.createPreset({ name: "Chosen", description: "sea people", options: { ...chosen, colors: [...chosen.colors] } });
+  for (let i = 0; i < 200 && !presets.list().some((p) => p.slug === "chosen" && p.draft); i++) await new Promise((r) => setTimeout(r, 10));
+  for (const part of [/heads: large/i, /short and sturdy/i, /round/i, /deep_sea \(102030\)/, /bounce 1.3/, /1,500 triangles/, /200/]) expect(prompts[0]!.prompt).toMatch(part);
+  expect(builds.every((b) => b.fixed?.triangles === 1500)).toBe(true);
+  const before = builds.length;
+  queue.changePreset({ slug: "chosen", request: "calmer" });
+  for (let i = 0; i < 200 && (builds.length === before || queue.list().length); i++) await new Promise((r) => setTimeout(r, 10));
+  expect(builds.at(-1)!.fixed).toBeUndefined();
+});

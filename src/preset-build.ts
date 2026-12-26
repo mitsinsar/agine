@@ -1,10 +1,11 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { buildAndInspect, type BuildError, type BuildResult, type Report } from "./blender.ts";
+import type { PresetOptions } from "./options.ts";
 import { ROOT } from "./paths.ts";
 import { copyKit, type PresetFile } from "./presets.ts";
 
-export type Style = Pick<PresetFile, "palette" | "metals" | "motion" | "triangle_budget" | "rules">;
+export type Style = Pick<PresetFile, "palette" | "metals" | "motion" | "triangle_budget" | "item_triangle_budget" | "rules">;
 /** What Claude writes for a preset. The app makes everything else. */
 export const PRESET_SOURCES = ["style.json", "parts.py", "STYLE.md", "slim.py", "stocky.py"] as const;
 export const SAMPLES = ["slim", "stocky"] as const;
@@ -13,8 +14,8 @@ export type Sources = Record<string, string>;
 /** The five files behind a finished preset, to go on from. */
 export function presetSources(presetDir: string): Sources {
   const read = (f: string) => readFileSync(join(presetDir, f), "utf8");
-  const { palette, metals, motion, triangle_budget, rules }: PresetFile = JSON.parse(read("preset.json"));
-  return { "style.json": JSON.stringify({ palette, metals, motion, triangle_budget, rules }, null, 2), "parts.py": read("parts.py"), "STYLE.md": read("STYLE.md"), "slim.py": read("example.py"), "stocky.py": read("stocky.py") };
+  const { palette, metals, motion, triangle_budget, item_triangle_budget, rules }: PresetFile = JSON.parse(read("preset.json"));
+  return { "style.json": JSON.stringify({ palette, metals, motion, triangle_budget, item_triangle_budget, rules }, null, 2), "parts.py": read("parts.py"), "STYLE.md": read("STYLE.md"), "slim.py": read("example.py"), "stocky.py": read("stocky.py") };
 }
 
 /** Reads style.json. Every mistake is a sentence that says what to write instead. */
@@ -37,9 +38,21 @@ export function readStyle(text: string): Style {
     if (typeof v !== "number" || !(v >= .7 && v <= 1.3)) no(`motion ${k} must be a number from 0.7 to 1.3`);
   }
   if (!Number.isInteger(s.triangle_budget) || s.triangle_budget < 500 || s.triangle_budget > 20_000) no("triangle_budget must be a whole number from 500 to 20000");
+  if (s.item_triangle_budget !== undefined && (!Number.isInteger(s.item_triangle_budget) || s.item_triangle_budget < 50 || s.item_triangle_budget > 5000)) no("item_triangle_budget must be a whole number from 50 to 5000");
   if (!Array.isArray(s.rules) || !s.rules.length || s.rules.length > 12 || !s.rules.every((r) => typeof r === "string")) no("rules must be a list of 1 to 12 short sentences");
-  const { palette, metals, motion, triangle_budget, rules } = s;
-  return { palette, metals, motion, triangle_budget, rules };
+  const { palette, metals, motion, triangle_budget, item_triangle_budget, rules } = s;
+  return { palette, metals, motion, triangle_budget, ...(item_triangle_budget ? { item_triangle_budget } : {}), rules };
+}
+
+/** Puts what the owner chose in place of what Claude wrote. */
+export function applyFixed(style: Style, fixed: PresetOptions | undefined): Style {
+  if (!fixed) return style;
+  const palette = { ...style.palette, ...Object.fromEntries((fixed.colors ?? []).map((c) => [c.name, c.value])) }, over = Object.keys(palette).length - 32;
+  if (over > 0) throw new Error(`style.json: with the colors the user chose there are too many. Write at most ${Object.keys(style.palette).length - over} colors, and use the chosen ones by their names`);
+  return {
+    ...style, palette, motion: { ...style.motion, ...fixed.motion },
+    ...(fixed.triangles ? { triangle_budget: fixed.triangles } : {}), ...(fixed.itemTriangles ? { item_triangle_budget: fixed.itemTriangles } : {}),
+  };
 }
 
 /** The app's rules for writing characters, with this preset's parts, style and colors in their places. */
@@ -52,7 +65,7 @@ export function joinGuide(name: string, style: Style, text: string, base = "GUID
   return readFileSync(join(ROOT, "presets/base", base), "utf8").replace(/\{\{([A-Z]+)\}\}/g, (_, key: string) => put[key]!);
 }
 
-export type PresetBuild = { jobDir: string; outDir: string; name: string; version: number; signal?: AbortSignal };
+export type PresetBuild = { jobDir: string; outDir: string; name: string; version: number; /** What the owner chose for the first draft. */ fixed?: PresetOptions; signal?: AbortSignal };
 
 /** Makes a complete preset in <outDir>/preset from Claude's files, and builds both samples with it. */
 export async function buildPreset(o: PresetBuild): Promise<BuildResult> {
@@ -61,7 +74,7 @@ export async function buildPreset(o: PresetBuild): Promise<BuildResult> {
   if (missing.length) return no(`${missing.join(" and ")} ${missing.length === 1 ? "is" : "are"} missing`);
   const read = (f: string) => readFileSync(join(o.jobDir, f), "utf8");
   try {
-    const style = readStyle(read("style.json")), guides = ["GUIDE.md", "QUADRUPED.md"].map((f) => [f, joinGuide(o.name, style, read("STYLE.md"), f)] as const);
+    const style = applyFixed(readStyle(read("style.json")), o.fixed), guides = ["GUIDE.md", "QUADRUPED.md"].map((f) => [f, joinGuide(o.name, style, read("STYLE.md"), f)] as const);
     mkdirSync(to, { recursive: true });
     const file: PresetFile = { name: o.name, version: o.version, ...style, bodies: ["humanoid", "quadruped"] };
     writeFileSync(join(to, "preset.json"), JSON.stringify(file, null, 2));

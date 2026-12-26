@@ -3,7 +3,7 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync,
 import { basename, join } from "node:path";
 import { buildAndInspect, type BuildError, type Report } from "./blender.ts";
 import { ClaudeError, runClaude } from "./claude.ts";
-import type { Motion, Options } from "./options.ts";
+import type { Motion, Options, PresetOptions } from "./options.ts";
 import { KIT } from "./paths.ts";
 import { buildPreset, PRESET_SOURCES, presetSources, type Sources } from "./preset-build.ts";
 import { changePrompt, errorPrompt, firstPrompt, insistPrompt, pickUpPrompt, presetChangePrompt, presetPickUpPrompt, presetPrompt, presetReviewPrompt, reviewPrompt, unchangedPrompt } from "./prompts.ts";
@@ -18,7 +18,7 @@ export type JobState = {
   /** How many triangles the owner chose, and the other choices. */
   triangles?: number; options?: Options;
   /** For a preset job, the preset it makes. */
-  preset: string; presetVersion: number; presetName?: string;
+  preset: string; presetVersion: number; presetName?: string; presetOptions?: PresetOptions;
   sessionId?: string; sessionCost: number; costBefore: number;
   rounds: Round[]; bestRound?: number; costUsd: number; seconds: number; message?: string; note?: string;
   /** More than the usual number when the owner asked to try again. */
@@ -68,16 +68,16 @@ export function createChange(o: ChangeOptions): JobState {
   return job;
 }
 
-type PresetOptions = { home: string; slug: string; name: string; version: number; description: string; images?: Image[]; requestId?: string };
+type NewPresetJob = { home: string; slug: string; name: string; version: number; description: string; images?: Image[]; options?: PresetOptions; requestId?: string };
 /** The first draft of a new preset. */
-export function createPresetJob(o: PresetOptions): JobState {
+export function createPresetJob(o: NewPresetJob): JobState {
   if (!o.description.trim() && !o.images?.length) throw new Error("Describe the style first, or add an image.");
   const id = jobId(`preset ${o.slug}`);
-  return write({ ...o, preset: o.slug }, { id, kind: "preset", workJob: id, description: o.description, presetName: o.name, presetVersion: o.version, sessionCost: 0, costBefore: 0 });
+  return write({ ...o, preset: o.slug }, { id, kind: "preset", workJob: id, description: o.description, presetName: o.name, presetVersion: o.version, ...(o.options ? { presetOptions: o.options } : {}), sessionCost: 0, costBefore: 0 });
 }
 
 /** A change to a preset, from the files of the version the owner is looking at. */
-export function createPresetChange(o: PresetOptions & { request: string; sources: Sources; workJob?: string; sessionId?: string; sessionCost?: number }): JobState {
+export function createPresetChange(o: NewPresetJob & { request: string; sources: Sources; workJob?: string; sessionId?: string; sessionCost?: number }): JobState {
   if (!o.request.trim() && !o.images?.length) throw new Error("Say what to change first.");
   const id = jobId(`preset ${o.slug}`), goesOn = o.workJob && existsSync(jobDir(o.home, o.workJob)), session = goesOn ? o.sessionId : undefined;
   const job = write({ ...o, preset: o.slug }, {
@@ -185,7 +185,7 @@ export async function continueJob(start: JobState, o: JobContext, overrides: Par
       step(`Building and checking, round ${job.rounds.length + 1}`);
       if (forPreset) { mkdirSync(roundDir(n), { recursive: true }); writeFileSync(join(roundDir(n), "source.json"), source); }
       const result = forPreset
-        ? await buildPreset({ jobDir: dir, outDir: roundDir(n), name: job.presetName!, version: job.presetVersion, signal })
+        ? await buildPreset({ jobDir: dir, outDir: roundDir(n), name: job.presetName!, version: job.presetVersion, ...(job.presetOptions ? { fixed: job.presetOptions } : {}), signal })
         : await build({ jobDir: dir, outDir: roundDir(n), presetDir, signal });
       const problems = result.ok ? [...result.report.checks.filter((c) => !c.ok && !c.warn_only), ...wishProblems(job.options, result.report)] : [];
       const notes = result.ok ? result.report.checks.filter((c) => !c.ok && c.warn_only && NOTED.has(c.id)).map((c) => c.detail) : [];

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { bodiesOf, continueJob, createChange, createJob, createPresetChange, createPresetJob, isPreset, jobDir, passed, saveJob, type Image, type JobState, type Tools } from "./job.ts";
 import type { Library } from "./library.ts";
 import { presetSources } from "./preset-build.ts";
-import type { Options } from "./options.ts";
+import type { Options, PresetOptions } from "./options.ts";
 import { slugOf, type Presets } from "./presets.ts";
 
 const ENDED = new Set(["done", "done_with_problems"]);
@@ -73,7 +73,7 @@ export class Queue {
     return this.add(createChange({ ...o, request, triangles: o.triangles ?? v.target, options: v.options, home: this.home, presetDir: this.presets.dir(m.preset, m.presetVersion), preset: m.preset, script, model: m }));
   }
 
-  createPreset(o: { name: string; description: string; images?: Image[]; requestId?: string }) {
+  createPreset(o: { name: string; description: string; images?: Image[]; options?: PresetOptions; requestId?: string }) {
     const again = this.repeated(o.requestId);
     if (again) return again;
     const slug = slugOf(o.name);

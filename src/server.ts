@@ -7,7 +7,7 @@ import { demoFile } from "./demos.ts";
 import { ENGINES, exportVersion, type Engine, type Exported } from "./export.ts";
 import { isPreset, jobDir, type Image, type Tools } from "./job.ts";
 import { Library, moveToTrash, type Trash } from "./library.ts";
-import { readOptions, readTriangles } from "./options.ts";
+import { readOptions, readPresetOptions, readTriangles } from "./options.ts";
 import { ROOT } from "./paths.ts";
 import { SAMPLES } from "./preset-build.ts";
 import { Presets } from "./presets.ts";
@@ -67,7 +67,8 @@ export async function startServer(o: AppOptions): Promise<App> {
     if (kind === "presets" && method === "POST") {
       const wish = { images: images(body.images), ...optional(body, "requestId") };
       if (!id) {
-        const made = { name: text(body.name ?? "", "name", 60), description: text(body.description ?? "", "description", 20_000), ...wish };
+        const options = readPresetOptions(body.options);
+        const made = { ...(options ? { options } : {}), name: text(body.name ?? "", "name", 60), description: text(body.description ?? "", "description", 20_000), ...wish };
         await ready();
         return queue.createPreset(made);
       }

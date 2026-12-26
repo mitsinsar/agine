@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { ROOT } from "../src/paths.ts";
-import { buildPreset, joinGuide, presetSources, readStyle } from "../src/preset-build.ts";
+import { applyFixed, buildPreset, joinGuide, presetSources, readStyle } from "../src/preset-build.ts";
 
 const xyz = join(ROOT, "presets/xyz");
 let dir: string;
@@ -71,4 +71,19 @@ test("a missing file and a bad style come back as something to fix", async () =>
   rmSync(join(o.jobDir, "slim.py"));
   expect(await buildPreset(o)).toMatchObject({ ok: false, error: { message: expect.stringMatching(/slim\.py is missing/) } });
   cpSync(join(xyz, "preset.json"), join(o.jobDir, "x"));
+});
+
+test("numbers and colors the owner chose replace those in style.json", () => {
+  const fixed = applyFixed(readStyle(JSON.stringify({ ...style, item_triangle_budget: 600 })), {
+    colors: [{ name: "deep_sea", value: "102030" }, { name: "skin", value: "AABBCC" }], motion: { lean: 1.2 }, triangles: 1500, itemTriangles: 200, head: "large",
+  });
+  expect(fixed).toMatchObject({ triangle_budget: 1500, item_triangle_budget: 200, motion: { ...style.motion, lean: 1.2 }, metals: style.metals });
+  expect(fixed.palette).toEqual({ ...style.palette, deep_sea: "102030", skin: "AABBCC" });
+  expect(applyFixed(style, undefined)).toEqual(style);
+  expect(() => applyFixed({ ...style, palette: Object.fromEntries(Array.from({ length: 32 }, (_, i) => [`c${i}`, "000000"])) }, { colors: [{ name: "x", value: "000000" }] })).toThrow(/at most 31/);
+});
+
+test("the number for items is checked and goes on with the preset", () => {
+  expect(readStyle(JSON.stringify({ ...style, item_triangle_budget: 600 }))).toEqual({ ...style, item_triangle_budget: 600 });
+  expect(bad({ item_triangle_budget: 20 })).toThrow(/50 to 5000/);
 });

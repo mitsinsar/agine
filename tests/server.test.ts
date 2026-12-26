@@ -200,3 +200,8 @@ test("demo models are served, and nothing else beside them", async () => {
   expect([r.status, r.headers.get("content-type")]).toEqual([200, "model/gltf-binary"]);
   for (const name of ["list.json", "..%2Flist.json", "item-101.glb", "%2E%2E"]) expect((await call("GET", `/files/demos/${name}`)).status).toBe(404);
 });
+
+test("preset options are checked", async () => {
+  expect((await call("POST", "/api/presets", { name: "Odd", description: "x", options: { triangles: 3 } })).status).toBe(400);
+  expect((await call("POST", "/api/presets", { name: "Fine", description: "x", options: { head: "large", colors: [{ name: "Sea", value: "#010203" }] } })).json()).toMatchObject({ presetOptions: { head: "large", colors: [{ name: "sea", value: "010203" }] } });
+});
