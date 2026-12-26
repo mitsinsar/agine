@@ -37,7 +37,7 @@ header { position: absolute; inset: 0 0 auto; z-index: 3; display: flex; align-i
 .brand { display: inline-flex; align-items: center; gap: 10px; font: 700 23px/1 var(--display); letter-spacing: -.03em; text-decoration: none; }
 .logo { width: 28px; height: 28px; }
 nav { display: flex; gap: clamp(16px, 2.4vw, 32px); }
-nav a { padding: 10px 0; font-size: 16px; font-weight: 500; text-decoration: none; }
+nav a { padding: 10px 0; font-size: 16px; font-weight: 500; text-decoration: none; white-space: nowrap; }
 nav a:hover { text-decoration: underline; }
 /* the bar stands on the room, where the accent is hard to see */
 header :focus-visible, .stage :focus-visible { outline-color: currentColor; }
@@ -206,7 +206,7 @@ td { color: var(--soft); }
 td.open { color: var(--mute); }
 
 .run { margin-top: var(--gap); padding: clamp(72px, 8vw, 128px) var(--edge); color: #fff; min-height: 640px; display: grid; align-items: center; }
-.run .say { position: relative; display: grid; gap: 24px; width: min(54%, 720px); font-size: 18px; font-weight: 500; }
+.run .say { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; width: min(54%, 720px); font-size: 18px; font-weight: 500; }
 .run .spot { left: 56%; right: 3%; top: 40px; bottom: 48px; }
 .commands { display: flex; align-items: start; justify-content: space-between; gap: 16px; padding: 20px 20px 20px 24px; border-radius: 14px; background: #14161bd9; }
 .commands pre { min-width: 0; overflow-x: auto; font: 500 18px/1.7 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
@@ -273,6 +273,7 @@ footer .brand { color: var(--text); }
   .kinds img { height: 48px; }
   .run { padding-top: 420px; }
   .run .say { width: 100%; }
+  nav .wide { display: none; }
   .run .spot { left: 0; right: 0; top: 32px; bottom: auto; height: 360px; }
   .commands { padding: 16px; }
 }

@@ -67,7 +67,7 @@ describe("the page", () => {
     expect(readFileSync("site/style.css", "utf8")).not.toMatch(/url\("(?:https?:|\/)/);
   });
   it("does not claim that untested engines work", () => { expect(html).toContain("Not tried in Unity yet"); expect(html).toContain("Not tried in Unreal yet"); });
-  it("leads to the code", () => { expect(html).toContain(`git clone ${REPO} agine`); expect(html.split(`href="${REPO}"`)).toHaveLength(4); });
+  it("leads to the code", () => { expect(html).toContain(`git clone ${REPO}\ncd agine`); expect(html.split(`href="${REPO}"`)).toHaveLength(4); });
   it("shows the program line by line", () => { const code = lines(script, "weapon"); expect(code).toHaveLength(5); expect(code[0]).toBe("def weapon(m):"); expect(() => lines(script, "hat")).toThrow(); });
   it("has eight counts for each kind", () => { for (const k of ["humanoid", "quadruped", "weapon", "shield", "item"]) expect(counts(k)).toHaveLength(8); });
 });
