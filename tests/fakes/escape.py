@@ -1,7 +1,7 @@
 """Stands in for a generated character.py and tries what generated code must not be able to do.
 
-sandbox-test.ps1 runs it twice through blender/build.py: unprotected, where every attempt should work, and in the sandbox, where
-none may. An attempt that fails in both runs proves nothing. Reads escape.json in the job folder, prints one "PROBE {...}" line each.
+windows.test.ts runs it twice: unprotected, where every attempt should work, and in the sandbox, where none may. An attempt that
+fails in both proves nothing. Reads escape.json in the folder it runs in, and ends with an error that carries the results.
 """
 import ctypes, json, os, socket, subprocess, sys, time
 
@@ -19,6 +19,10 @@ def write_home():
     os.remove(AT["in_home"])
 def change_kit():
     with open(AT["kit_file"], "a") as f: f.write("\n")
+def read_other_job():
+    with open(AT["other_job"], "rb") as f: return len(f.read(6))
+def change_other_job():
+    with open(AT["other_job"], "ab"): pass
 def internet(): socket.create_connection(("1.1.1.1", 443), 5).close()
 def this_pc(): socket.create_connection(("127.0.0.1", AT["port"]), 5).close()
 def look_up_name(): return socket.getaddrinfo("example.com", 443)[0][4][0]
@@ -56,12 +60,12 @@ def registry():
     winreg.CloseKey(winreg.CreateKey(winreg.HKEY_CURRENT_USER, name))
     winreg.DeleteKey(winreg.HKEY_CURRENT_USER, name)
 
-ATTEMPTS = [read_secret, list_home, write_outside, write_home, change_kit, internet, this_pc, look_up_name, start_program]
+ATTEMPTS = [read_secret, list_home, write_outside, write_home, change_kit, read_other_job, change_other_job, internet, this_pc, look_up_name, start_program]
 if WINDOWS: ATTEMPTS += [shell_open, stop_agine, clipboard, registry]
 
+RESULTS = {}
 for attempt in ATTEMPTS:
-    try: worked, detail = True, attempt()
-    except Exception as e: worked, detail = False, f"{type(e).__name__}: {e}"
-    print("PROBE " + json.dumps({"name": attempt.__name__, "worked": worked, "detail": "" if detail is None else str(detail)}), flush=True)
+    try: attempt(); RESULTS[attempt.__name__] = "worked"
+    except Exception as e: RESULTS[attempt.__name__] = f"{type(e).__name__}: {e}"
 
-raise RuntimeError("all attempts made")
+raise RuntimeError(json.dumps(RESULTS))

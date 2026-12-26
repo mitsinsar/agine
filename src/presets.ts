@@ -1,7 +1,9 @@
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { move, remove } from "./files.ts";
 import type { JobState } from "./job.ts";
-import { moveToTrash, type Trash } from "./library.ts";
+import type { Trash } from "./library.ts";
+import { moveToTrash } from "./system.ts";
 import { DEFAULT_ITEM_TRIANGLES } from "./options.ts";
 import { KIT, ROOT } from "./paths.ts";
 
@@ -95,7 +97,7 @@ export class Presets {
         created: new Date().toISOString(), workJob: job.workJob, ...(job.sessionId ? { sessionId: job.sessionId } : {}), sessionCost: job.sessionCost,
       };
       writeFileSync(join(to, "about.json"), JSON.stringify(a, null, 1));
-      if (existsSync(draft)) renameSync(draft, old);
+      if (existsSync(draft)) move(draft, old);
     });
     if (existsSync(old)) void this.trash(old).catch(() => { /* it stays beside the presets, nothing is lost */ });
   }
@@ -103,7 +105,7 @@ export class Presets {
   approve(slug: string) {
     const draft = this.dir(slug, "draft"), version = (this.versions(slug).at(-1) ?? 0) + 1, file = join(draft, "preset.json");
     writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), version }, null, 2));
-    renameSync(draft, join(this.root, slug, String(version)));
+    move(draft, join(this.root, slug, String(version)));
   }
 
   async discard(slug: string) {
@@ -113,11 +115,11 @@ export class Presets {
 
   /** Fills a folder beside its final place and moves it there when it is complete. */
   private place(to: string, fill: (part: string) => void) {
-    rmSync(`${to}.part`, { recursive: true, force: true });
+    remove(`${to}.part`);
     mkdirSync(`${to}.part`, { recursive: true });
     fill(`${to}.part`);
-    rmSync(to, { recursive: true, force: true });
-    renameSync(`${to}.part`, to);
+    remove(to);
+    move(`${to}.part`, to);
   }
 
   private view(dir: string): { name: string; view: PresetVersion } {

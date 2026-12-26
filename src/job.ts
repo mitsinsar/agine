@@ -1,9 +1,10 @@
 import { randomBytes } from "node:crypto";
-import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { buildAndInspect, scriptName, type BuildError, type Report } from "./blender.ts";
 import { ClaudeError, runClaude } from "./claude.ts";
 import type { Colors } from "./colors.ts";
+import { move, remove } from "./files.ts";
 import { isItemKind, isWorldKind, usualTriangles, type Motion, type Options, type PresetOptions } from "./options.ts";
 import { Live, type OnLive } from "./live.ts";
 import { KIT, ROOT } from "./paths.ts";
@@ -56,7 +57,7 @@ export const jobDir = (home: string, id: string) => join(home, "jobs", id);
 export function saveJob(home: string, job: JobState) {
   const file = join(jobDir(home, job.id), "job.json");
   writeFileSync(`${file}.tmp`, JSON.stringify(job, null, 1));
-  renameSync(`${file}.tmp`, file);
+  move(`${file}.tmp`, file);
 }
 
 export function createJob(o: CreateOptions): JobState {
@@ -176,7 +177,7 @@ export async function continueJob(start: JobState, o: JobContext, overrides: Par
   if (forPreset) preparePreset(dir, o.presetDir); else if (item) prepareItem(dir, o.presetDir, job.triangles, job.body); else prepare(dir, o.presetDir, job.triangles ?? job.limit);
   /** Made anew for every build: Claude can write in this folder, and must not change what its work is checked by. */
   const tuned = () => tunePreset(o.presetDir, join(dir, "preset"), job.triangles, job.options?.motion, item ? itemBudget(o.presetDir, job.body) : job.limit);
-  rmSync(cannot, { force: true });
+  remove(cannot);
   if (changing && from === "queued") {
     if (forPreset) for (const [f, text] of Object.entries(JSON.parse(readFileSync(join(own, "base.json"), "utf8")) as Sources)) writeFileSync(join(dir, f), text);
     else copyFileSync(join(own, "base.py"), script);
@@ -341,7 +342,7 @@ export function wishProblems(o: Options | undefined, r: Report, body?: string): 
 
 /** The preset with the owner's numbers in it, so that also a preset with older build code follows them. */
 export function tunePreset(presetDir: string, to: string, triangles?: number, motion?: Partial<Motion>, limit?: number) {
-  rmSync(to, { recursive: true, force: true });
+  remove(to);
   if (!triangles && !motion && !limit) return presetDir;
   cpSync(presetDir, to, { recursive: true, filter: (f) => !["samples", "images", "__pycache__"].includes(basename(f)) });
   const file = join(to, "preset.json"), p = JSON.parse(readFileSync(file, "utf8"));

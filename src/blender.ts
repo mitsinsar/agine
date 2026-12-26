@@ -1,9 +1,11 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { Colors } from "./colors.ts";
-import { KIT, ROOT } from "./paths.ts";
+import { remove } from "./files.ts";
+import { KIT, ROOT, WINDOWS } from "./paths.ts";
 import { runProcess } from "./process.ts";
+import { helper, sandboxArgs } from "./windows/helper.ts";
 
 export type Check = {
   id: string; ok: boolean; value: number; limit: number; unit: string; detail: string;
@@ -19,7 +21,7 @@ export type BuildResult = { ok: true; dir: string; report: Report } | { ok: fals
 export type BuildOptions = { jobDir: string; outDir: string; presetDir: string; /** Builds <jobDir>/item.py: a weapon, shield or item on its own. */ item?: boolean; /** Painted over the preset's colors. */ colors?: Colors; /** Takes <jobDir>/character.blend as it is instead of building it again. */ finished?: boolean; signal?: AbortSignal; timeoutMs?: number };
 
 // the program itself, not the Homebrew wrapper script, so the sandbox can forbid starting anything else
-export const BLENDER = "/Applications/Blender.app/Contents/MacOS/Blender";
+export const BLENDER = WINDOWS ? join(process.env.ProgramFiles ?? "C:\\Program Files", "Blender Foundation", "Blender 5.2", "blender.exe") : "/Applications/Blender.app/Contents/MacOS/Blender";
 const MARK = "AGINE_ERROR ";
 
 /** What Claude writes. In a finished version both are kept as character.py, so every version has the same files. */
@@ -38,7 +40,7 @@ export async function buildAndInspect(o: BuildOptions): Promise<BuildResult> {
     { name: "inspect", kit, args: ["--disable-autoexec", "-P", join(kit, o.item ? "inspect_item.py" : "inspect_blend.py"), "--", blend, out, preset], makes: join(out, "report.json") },
   ];
   for (const step of steps) {
-    if (step.makes) rmSync(step.makes, { force: true, recursive: true });          // also anything the generated code may have put there
+    if (step.makes) remove(step.makes);          // also anything the generated code may have put there
     const error = await blender(step.name, step.args, out, preset, step.kit, o);
     if (error) return { ok: false, error };
     if (step.makes && !existsSync(step.makes)) return { ok: false, error: { type: "Crash", message: "Blender stopped before it finished" } };
@@ -52,9 +54,10 @@ export function exportFiles(versionDir: string, out: string, engine: string) {
   return blender("export", ["--disable-autoexec", "-P", join(kit, "export.py"), "--", join(versionDir, "character.blend"), out, engine], out, versionDir, kit, {});
 }
 
-/** Says what to do when Blender is not there. Call it before spending anything on a job. */
+/** Says what to do when Blender, or what keeps it locked in, is not there. Call it before spending anything on a job. */
 export function requireBlender() {
   if (!existsSync(program())) throw new Error(`Blender was not found at ${program()}. Install Blender 5.2 from blender.org, or set AGINE_BLENDER to where it is.`);
+  if (WINDOWS) helper();
 }
 const program = () => process.env.AGINE_BLENDER ?? BLENDER;
 
@@ -66,7 +69,15 @@ function parse(text: string): BuildError | undefined {
 }
 
 /** Generated code runs with this, so keys and tokens in the app's own environment stay out of it. */
-const plainEnv = () => Object.fromEntries(["PATH", "HOME", "USER", "LANG", "LC_ALL"].flatMap((k) => process.env[k] === undefined ? [] : [[k, process.env[k]]]));
+const KEPT = WINDOWS ? ["SystemRoot", "SystemDrive", "windir", "PATH", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "ProgramData", "ProgramFiles", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE"] : ["PATH", "HOME", "USER", "LANG", "LC_ALL"];
+const plainEnv = () => Object.fromEntries(KEPT.flatMap((k) => process.env[k] === undefined ? [] : [[k, process.env[k]]]));
+
+/** What starts Blender locked in: sandbox-exec with sandbox.sb on macOS, and an AppContainer on Windows, which is equally strict for every step. */
+function sandbox(step: string, file: string, out: string, preset: string, kit: string): [string, string[]] {
+  if (WINDOWS) return [helper(), sandboxArgs([dirname(file), kit, preset], out, [file])];
+  const params = { STEP: step, BLENDER: file, HOME: realpathSync(homedir()), JOB: out, KIT: kit, PRESET: preset };
+  return ["/usr/bin/sandbox-exec", [...Object.entries(params).flatMap(([k, v]) => ["-D", `${k}=${v}`]), "-f", join(ROOT, "src/sandbox.sb"), file]];
+}
 
 /** Runs one script in Blender, inside the sandbox. The step "build" is the strictest, for generated code. */
 export async function blender(step: string, args: string[], out: string, preset: string, kit: string, o: Pick<BuildOptions, "signal" | "timeoutMs">): Promise<BuildError | undefined> {
@@ -74,17 +85,14 @@ export async function blender(step: string, args: string[], out: string, preset:
   const temp = join(out, ".tmp"), timeoutMs = o.timeoutMs ?? 120_000;
   mkdirSync(temp, { recursive: true });
   const file = realpathSync(program());
-  const params = { STEP: step, BLENDER: file, HOME: realpathSync(homedir()), JOB: out, KIT: kit, PRESET: preset };
+  const [start, first] = sandbox(step, file, out, preset, kit), env = { ...plainEnv(), ...(WINDOWS ? { TEMP: temp, TMP: temp, BLENDER_USER_RESOURCES: temp } : { TMPDIR: temp }) };
   try {
-    const r = await runProcess("/usr/bin/sandbox-exec", [
-      ...Object.entries(params).flatMap(([k, v]) => ["-D", `${k}=${v}`]), "-f", join(ROOT, "src/sandbox.sb"),
-      file, "-b", "--factory-startup", ...args,
-    ], { cwd: out, env: { ...plainEnv(), TMPDIR: temp }, timeoutMs, signal: o.signal, onLine: (l) => { if (l.startsWith(MARK)) line ??= l; } });
+    const r = await runProcess(start, [...first, "-b", "--factory-startup", ...args], { cwd: out, env, timeoutMs, signal: o.signal, onLine: (l) => { if (l.startsWith(MARK)) line ??= l; } });
     if (r.timedOut) return { type: "Timeout", message: `not finished after ${timeoutMs / 1000} seconds. Look for an endless loop or far too many shapes` };
     const said = line && parse(line.slice(MARK.length));
     if (said) return said;
     if (r.code !== 0) return { type: "Crash", message: `Blender stopped with code ${r.code}. ${r.stderr.trim().split("\n").slice(-3).join(" ")}`.trim() };
   } finally {
-    rmSync(temp, { recursive: true, force: true });
+    remove(temp);
   }
 }

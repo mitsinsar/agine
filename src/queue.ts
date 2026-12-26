@@ -1,5 +1,6 @@
-import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { remove } from "./files.ts";
 import { bodiesOf, continueJob, createChange, createJob, createPresetChange, createColorsJob, createGearJob, createPresetJob, isPreset, isQuick, jobDir, passed, saveJob, type GearTriangles, type Image, type JobState, type Tools } from "./job.ts";
 import { describeColors, readColors, sameColors, type Colors } from "./colors.ts";
 import { withGear, type Gear } from "./gear.ts";
@@ -198,7 +199,7 @@ export class Queue {
   }
 
   async removeModel(id: string) {
-    for (const j of [...this.jobs.values()]) if (j.modelId === id) { await this.cancel(j.id); rmSync(jobDir(this.home, j.id), { recursive: true, force: true }); }
+    for (const j of [...this.jobs.values()]) if (j.modelId === id) { await this.cancel(j.id); remove(jobDir(this.home, j.id)); }
     await this.library.remove(id);
     this.changed();
   }
@@ -206,7 +207,7 @@ export class Queue {
   private repeated(requestId?: string) { return requestId ? [...this.jobs.values()].find((j) => j.requestId === requestId) : undefined; }
   private add(job: JobState) { this.jobs.set(job.id, job); this.changed(); this.next(); return job; }
   private put(job: JobState) { saveJob(this.home, job); this.jobs.set(job.id, job); this.changed(); }
-  private close(job: JobState) { if (isQuick(job)) rmSync(jobDir(this.home, job.id), { recursive: true, force: true }); else saveJob(this.home, { ...job, filed: true }); this.jobs.delete(job.id); this.steps.delete(job.id); this.changed(); }
+  private close(job: JobState) { if (isQuick(job)) remove(jobDir(this.home, job.id)); else saveJob(this.home, { ...job, filed: true }); this.jobs.delete(job.id); this.steps.delete(job.id); this.changed(); }
 
   private file(job: JobState) {
     try { if (isPreset(job)) this.presets.addDraft(job); else this.library.addVersion(job); this.close(job); }

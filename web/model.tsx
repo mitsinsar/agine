@@ -6,6 +6,7 @@ import { refreshNow, send, type Job, type State } from "./api.ts";
 import { Confirm, count as number, Facet, Icon, Images, jobLive, jobModel, JobStatus, jobPicture, nameSize, plainImages, Select, useAction } from "./parts.tsx";
 import { MAKING, roomColors } from "./rooms.ts";
 import { describeOptions } from "./options.tsx";
+import { FILES, TRASH } from "./system.ts";
 import { Stage } from "./stage.tsx";
 import { Count, Slider } from "./triangles.tsx";
 import type { Held, Slot } from "./viewer.ts";
@@ -98,10 +99,10 @@ function Finished({ state, model }: { state: State; model: Model }) {
           <div className="row ends"><a href={`/files/models/${model.id}/${v.n}/character.blend`}>Download the Blender file</a><button className="link danger" onClick={() => setAsking("delete")}>Delete model</button></div>
         </section>
       </div>
-      {asking === "delete" && <Confirm title={`Delete ${model.name}?`} action="Move to Trash" onClose={() => setAsking(undefined)} onDo={() => send("DELETE", path)}>
-        <p>{model.versions.length === 1 ? "The model moves" : `The model and its ${model.versions.length} versions move`} to the Trash.{job && " The change in progress is canceled."}</p></Confirm>}
-      {asking === "discard" && <Confirm title={`Discard version ${v.n}?`} action="Move to Trash" onClose={() => setAsking(undefined)} onDo={async () => { await send("POST", `${path}/versions/${v.n}/discard`); await refreshNow(); }}>
-        <p>{model.versions.length === 1 ? job ? "Finish or cancel the change first: it is the only version." : "It is the only version, so the whole model moves to the Trash." : "It moves to the Trash. The other versions stay."}</p></Confirm>}
+      {asking === "delete" && <Confirm title={`Delete ${model.name}?`} action={`Move to ${TRASH}`} onClose={() => setAsking(undefined)} onDo={() => send("DELETE", path)}>
+        <p>{model.versions.length === 1 ? "The model moves" : `The model and its ${model.versions.length} versions move`} to the {TRASH}.{job && " The change in progress is canceled."}</p></Confirm>}
+      {asking === "discard" && <Confirm title={`Discard version ${v.n}?`} action={`Move to ${TRASH}`} onClose={() => setAsking(undefined)} onDo={async () => { await send("POST", `${path}/versions/${v.n}/discard`); await refreshNow(); }}>
+        <p>{model.versions.length === 1 ? job ? "Finish or cancel the change first: it is the only version." : `It is the only version, so the whole model moves to the ${TRASH}.` : `It moves to the ${TRASH}. The other versions stay.`}</p></Confirm>}
     </div>
   );
 }
@@ -186,7 +187,7 @@ function Export({ state, model, v }: { state: State; model: Model; v: Version })
       </fieldset>
       {chosen && !chosen.tested && <p className="hint">This export has not been tried in {chosen.name} yet, so check it before you rely on it.</p>}
       {error && <p className="problem" role="alert">{error}</p>}
-      <div className="row even"><button disabled={busy} onClick={() => make(false)}>{busy ? "Exporting" : "Download"}</button><button disabled={busy} onClick={() => make(true)}>Show in Finder</button></div>
+      <div className="row even"><button disabled={busy} onClick={() => make(false)}>{busy ? "Exporting" : "Download"}</button><button disabled={busy} onClick={() => make(true)}>Show in {FILES}</button></div>
     </section>
   );
 }

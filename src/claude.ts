@@ -1,5 +1,6 @@
 import { draftReader, type OnDraft, type StreamEvent } from "./draft.ts";
 import type { Work } from "./phases.ts";
+import { claudeCommand } from "./find-claude.ts";
 import { runProcess, type Finished } from "./process.ts";
 
 export type ClaudeProblem = "missing" | "signed_out" | "usage_limit" | "no_session" | "failed";
@@ -61,7 +62,8 @@ async function turn(o: ClaudeOptions): Promise<ClaudeAnswer | undefined> {
   };
   let done: Finished;
   try {
-    done = await runProcess(process.env.AGINE_CLAUDE ?? "claude", args, { cwd: o.cwd, input: o.prompt, signal: o.signal, quietMs: o.quietMs ?? QUIET_MS, onLine });
+    const [program, first] = claudeCommand();
+    done = await runProcess(program, [...first, ...args], { cwd: o.cwd, input: o.prompt, signal: o.signal, quietMs: o.quietMs ?? QUIET_MS, onLine });
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") {
       throw new ClaudeError("missing", "Claude Code is not installed, or not on your PATH. Install it, then try again.");

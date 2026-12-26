@@ -1,7 +1,8 @@
-import { closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { blender } from "./blender.ts";
 import type { Colors } from "./colors.ts";
+import { remove } from "./files.ts";
 import { KIT } from "./paths.ts";
 
 /** n goes up by one with every new picture of the same job. */
@@ -74,7 +75,7 @@ export class Live {
       const glb = stop.signal.aborted ? undefined : await draw({ text, dir, presetDir, item, colors, signal: stop.signal }).catch(() => undefined);
       if (stop.signal.aborted) return;
       this.stop = undefined;
-      // at least half of the time is left to the rest of the Mac, and the page is not told more than about once a second
+      // at least half of the time is left to the rest of the computer, and the page is not told more than about once a second
       this.rest = setTimeout(() => { this.rest = undefined; this.next(); }, Math.max(restMs, Date.now() - began));
       if (glb && !this.view?.glb.equals(glb)) this.o.onLive(this.view = { n: ++this.n, glb });
     })();
@@ -89,7 +90,7 @@ export function worthDrawing(drawn: string, text: string) {
 /** Runs the unfinished script like the real build, in the same sandbox but in a folder of its own that is gone afterwards. */
 export async function drawPreview(o: Preview): Promise<Buffer | undefined> {
   const folder = join(o.dir, "live");
-  rmSync(folder, { recursive: true, force: true });
+  remove(folder);
   mkdirSync(folder, { recursive: true });
   try {
     const out = realpathSync(folder), kit = realpathSync(KIT), preset = realpathSync(o.presetDir), own = join(preset, "kit");
@@ -97,7 +98,7 @@ export async function drawPreview(o: Preview): Promise<Buffer | undefined> {
     const args = ["-P", join(kit, "preview.py"), "--", out, preset, !o.item && existsSync(own) ? realpathSync(own) : kit, o.item ? "item" : "character", JSON.stringify(o.colors ?? {})];
     if (await blender("build", args, out, preset, kit, { signal: o.signal, timeoutMs: LONGEST_MS })) return;
     return readGlb(join(out, "live.glb"));
-  } finally { rmSync(folder, { recursive: true, force: true }); }
+  } finally { remove(folder); }
 }
 
 /**
@@ -107,6 +108,7 @@ export async function drawPreview(o: Preview): Promise<Buffer | undefined> {
 export function readGlb(path: string): Buffer | undefined {
   let file: number | undefined;
   try {
+    if (!lstatSync(path).isFile()) return;                             // Windows has no O_NOFOLLOW. Whatever could change it is gone by now
     file = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     const about = fstatSync(file);
     if (!about.isFile() || about.size < 20 || about.size > LARGEST) return;

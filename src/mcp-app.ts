@@ -1,4 +1,4 @@
-import { ROOT } from "./paths.ts";
+import { ROOT, WINDOWS } from "./paths.ts";
 
 /** Something to tell the agent, in a sentence it can act on. */
 export class AppError extends Error { status?: number; constructor(message: string, status?: number) { super(message); this.status = status; } }
@@ -12,7 +12,7 @@ export function address() {
   return url.origin;
 }
 
-const notRunning = (at: string) => new AppError(`Agine is not running at ${at}. Ask the user to start it, or start it as a background process if they agree: cd ${JSON.stringify(ROOT)} && npm start -- --no-open. Then call this tool again.`);
+const notRunning = (at: string) => new AppError(`Agine is not running at ${at}. Ask the user to start it, or start it as a background process if they agree: cd ${WINDOWS ? `"${ROOT}"` : JSON.stringify(ROOT)} && npm start -- --no-open. Then call this tool again.`);
 
 /** The app's own HTTP address is the only way in, so there is one queue for a library, however many agents are connected. */
 export async function request(path: string, o: { method?: string; body?: object; signal?: AbortSignal; ms?: number } = {}): Promise<Response> {

@@ -1,10 +1,10 @@
-import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "vitest";
 import { buildAndInspect } from "../src/blender.ts";
-import { ROOT } from "../src/paths.ts";
+import { ROOT, WINDOWS } from "../src/paths.ts";
+import { leftovers } from "./helpers.ts";
 
 const presetDir = join(ROOT, "presets/xyz");
 const example = readFileSync(join(presetDir, "example.py"), "utf8");
@@ -19,7 +19,7 @@ const it = test.extend<{ job: Job }>({
     await use({
       dir, out, run,
       message: async (source) => { const r = await run(source); return r.ok ? "built" : `${r.error.type}: ${r.error.message}`; },
-      leftovers: () => { try { return execFileSync("pgrep", ["-f", dir], { encoding: "utf8" }).trim(); } catch { return ""; } },
+      leftovers: () => leftovers(dir),
     });
     rmSync(dir, { recursive: true, force: true });
   },
@@ -31,7 +31,8 @@ it.concurrent("builds, checks and renders the example", async ({ job, expect }) 
   expect(readdirSync(job.out).sort()).toEqual(["character.blend", "character.glb", "character.py", "motion.png", "report.json", "still.png", "thumb.png"]);
 });
 
-it.concurrent("generated code cannot write outside its folder, read personal files or use the network", async ({ job, expect }) => {
+// Windows has its own, in windows.test.ts
+it.runIf(!WINDOWS)("generated code cannot write outside its folder, read personal files or use the network", { concurrent: true }, async ({ job, expect }) => {
   const target = join(homedir(), "agine-escape-test.txt");
   expect(await job.message(`open(${JSON.stringify(target)}, "w")`)).toMatch(/PermissionError/);
   expect(existsSync(target)).toBe(false);
@@ -84,7 +85,7 @@ url = cf.CFURLCreateFromFileSystemRepresentation(None, path, ctypes.c_long(len(p
 ls.LSOpenCFURLRef.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
 raise RuntimeError("opened" if ls.LSOpenCFURLRef(url, None) == 0 else "refused")
 `;
-it.concurrent("generated code cannot open an app, start a second process or signal others", async ({ job, expect }) => {
+it.runIf(!WINDOWS)("generated code cannot open an app, start a second process or signal others", { concurrent: true }, async ({ job, expect }) => {
   expect(await job.message(OPEN_APP)).toBe("RuntimeError: refused");
   expect(await job.message("import os\nif os.fork() == 0: os._exit(0)")).toMatch(/PermissionError/);
   // no system services, so no clipboard, keychain or background jobs either

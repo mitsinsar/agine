@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import type { BuildOptions, BuildResult, Report } from "../src/blender.ts";
 import { ClaudeError, type ClaudeOptions } from "../src/claude.ts";
@@ -233,7 +233,7 @@ test("continuing resumes the conversation and keeps finished rounds", async () =
   expect(end.message).toBeUndefined();
   expect(prompts[0]).toMatchObject({ sessionId: "s-new" });
   expect(prompts[0]!.prompt).toContain("a detail");
-  expect(outDirs.map((d) => d.split("/").pop())).toEqual(["2"]);
+  expect(outDirs.map((d) => basename(d))).toEqual(["2"]);
 });
 
 test("a script that was written but not built before the stop is built first", async () => {

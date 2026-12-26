@@ -1,19 +1,20 @@
 import { build } from "esbuild";
-import { createReadStream, existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync, mkdirSync } from "node:fs";
+import { createReadStream, existsSync, readdirSync, readFileSync, statSync, writeFileSync, mkdirSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { basename, join } from "node:path";
 import { demoFile } from "./demos.ts";
 import { ENGINES, exportVersion, type Engine, type Exported } from "./export.ts";
+import { move } from "./files.ts";
 import { isPreset, jobDir, type Image, type Tools } from "./job.ts";
-import { Library, moveToTrash, type Trash } from "./library.ts";
+import { Library, type Trash } from "./library.ts";
 import { readOptions, readPresetOptions, readTriangles } from "./options.ts";
-import { ROOT } from "./paths.ts";
+import { ROOT, WINDOWS } from "./paths.ts";
 import { SAMPLES } from "./preset-build.ts";
 import { Presets } from "./presets.ts";
-import { runProcess } from "./process.ts";
 import { Queue } from "./queue.ts";
 import { setupProblems } from "./setup.ts";
+import { moveToTrash, reveal } from "./system.ts";
 
 export type AppOptions = {
   home: string; port: number; tools?: Partial<Tools>; trash?: Trash; setup?: () => Promise<string[]>; show?: (path: string) => Promise<void>;
@@ -33,7 +34,7 @@ const missing = () => new Problem(404, "Not found.");
 
 export async function startServer(o: AppOptions): Promise<App> {
   const { home, exporter = exportVersion, setup = setupProblems } = o;
-  const show = o.show ?? (async (path) => { await runProcess("/usr/bin/open", ["-R", path]); });
+  const show = o.show ?? reveal;
   mkdirSync(home, { recursive: true });
   const library = new Library(home, o.trash ?? moveToTrash), presets = new Presets(home, o.trash ?? moveToTrash), queue = new Queue(home, library, presets, o.tools);
   presets.seed();
@@ -114,7 +115,7 @@ export async function startServer(o: AppOptions): Promise<App> {
           if (!m.versions.some((v) => v.n === n)) throw missing();
           if (body.remember !== false) {                                       // an agent's choice is not the owner's
             writeFileSync(`${settingsFile}.tmp`, JSON.stringify({ ...settings(), engine }));
-            renameSync(`${settingsFile}.tmp`, settingsFile);
+            move(`${settingsFile}.tmp`, settingsFile);
           }
           const made = await exporter(library.versionDir(id, n), engine, m.name);
           exports.set(`${id}/${n}/${engine}`, made.zip);
@@ -171,7 +172,7 @@ export async function startServer(o: AppOptions): Promise<App> {
     res.setHeader("x-content-type-options", "nosniff");
     res.setHeader("content-security-policy", CSP);
     try {
-      if (!allowed(req)) throw new Problem(403, "This address is only for the Agine page on this Mac.");
+      if (!allowed(req)) throw new Problem(403, "This address is only for the Agine page on this computer.");
       const url = (req.url ?? "/").split("?")[0]!, path = url.split("/").slice(1).map(decode), method = req.method ?? "GET";
       if (method === "GET" && page[url]) { const { type, text, keep } = page[url]; res.writeHead(200, { "content-type": type, "cache-control": keep ? "private, max-age=86400" : "no-store" }); res.end(text); }
       else if (method === "GET" && url === "/api/events") events(req, res);
@@ -248,7 +249,7 @@ const FONTS = ["bricolage-grotesque", "hanken-grotesk"].flatMap((f) => ["latin",
 async function bundle(): Promise<Record<string, { type: string; text: string | Buffer; keep?: boolean }>> {
   const r = await build({
     entryPoints: { app: join(ROOT, "web/app.tsx") }, outdir: "out", bundle: true, write: false, minify: true, format: "iife", target: "es2022", jsx: "automatic", legalComments: "none", external: ["/fonts/*"],
-    define: { "process.env.NODE_ENV": '"production"' },
+    define: { "process.env.NODE_ENV": '"production"', "process.env.AGINE_WINDOWS": JSON.stringify(WINDOWS ? "yes" : "") },
   });
   const made = (end: string) => r.outputFiles.find((f) => f.path.endsWith(end))!.text;
   return {

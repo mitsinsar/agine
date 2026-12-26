@@ -1,8 +1,9 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { BuildResult, Report } from "../src/blender.ts";
 import { createChange, createJob, jobDir, saveJob, type JobState } from "../src/job.ts";
-import { ROOT } from "../src/paths.ts";
+import { ROOT, WINDOWS } from "../src/paths.ts";
 import type { PresetBuild } from "../src/preset-build.ts";
 
 export const xyz = join(ROOT, "presets/xyz");
@@ -11,6 +12,12 @@ export const report = (more = {}): Report => ({
   meta: { name: "Old Smith", tags: ["old", "smith"], weapon_type: "heavy", preset: "XYZ", preset_version: 1 }, ...more,
 });
 export const FILES = ["character.py", "character.blend", "character.glb", "thumb.png", "still.png", "motion.png"];
+
+/** The processes that still have this folder in their command line. */
+export function leftovers(dir: string) {
+  if (WINDOWS) return execFileSync("powershell", ["-NoProfile", "-Command", "Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine.Contains($env:LEFT_IN) } | ForEach-Object { $_.Name }"], { encoding: "utf8", env: { ...process.env, LEFT_IN: dir } }).trim();
+  try { return execFileSync("pgrep", ["-f", dir], { encoding: "utf8" }).trim(); } catch { return ""; }
+}
 
 /** What a build leaves behind. */
 export function fillRound(dir: string, r = report()) {

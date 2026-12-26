@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Describe a game character. Get a low-poly 3D model that walks, runs and attacks.</strong><br>
-  Made with Claude Code and Blender, on your own Mac.
+  Made with Claude Code and Blender, on your own computer.
 </p>
 
 <p align="center">
@@ -54,7 +54,7 @@ Nobody touched them up. Turn them, play their moves and paint them on [agine.tor
 
 ## Quick start
 
-You need macOS, [Node](https://nodejs.org) 22 or newer, [Blender](https://www.blender.org) 5.2 and [Claude Code](https://code.claude.com), signed in.
+You need macOS or Windows 10 or 11, [Node](https://nodejs.org) 22 or newer, [Blender](https://www.blender.org) 5.2 and [Claude Code](https://code.claude.com), signed in.
 
 ```bash
 git clone https://github.com/mitsinsar/agine
@@ -65,7 +65,9 @@ npm start
 
 The app opens at http://127.0.0.1:5275. A character usually takes 2 to 10 minutes and counts against your Claude usage. A preset takes longer.
 
-Everything you make is in `~/Agine` on your Mac. Deleted models go to the Trash.
+Everything you make is in the folder `Agine` in your home folder. Deleted models go to the Trash or Recycle Bin.
+
+> **Windows is new and experimental.** The app's tests run on Windows, but nobody has used it on a real PC with a graphics card yet. If you try it, please [say how it went](https://github.com/mitsinsar/agine/issues). Install Blender with its normal installer. The first start compiles a small helper from [Sandbox.cs](src/windows/Sandbox.cs) with the compiler that comes with Windows; it runs Blender in an AppContainer.
 
 ## How it works
 
@@ -104,7 +106,7 @@ Put the full path of your Agine folder in place of `/path/to/Agine`.
 claude mcp add --scope user agine -- node /path/to/Agine/bin/mcp.mjs
 ```
 
-**Claude Desktop:** Settings, Developer, Edit Config opens `~/Library/Application Support/Claude/claude_desktop_config.json`. Add this, then quit Claude Desktop and open it again:
+**Claude Desktop:** Settings, Developer, Edit Config opens `claude_desktop_config.json`. Add this, then quit Claude Desktop and open it again:
 
 ```json
 {
@@ -117,11 +119,11 @@ claude mcp add --scope user agine -- node /path/to/Agine/bin/mcp.mjs
 }
 ```
 
-If Claude Desktop does not find `node`, put the answer of `which node` in its place.
+If Claude Desktop does not find `node`, put the answer of `which node` in its place, or of `where.exe node` on Windows. Write `\\` for every `\` in a Windows path.
 
 - Making and changing models uses your Claude plan, as on the page. Colors, gear and exports do not. Claude Code asks before it uses a tool, until you allow it.
 - An agent cannot delete models or versions, and cannot approve a preset. That stays on the page.
-- Reference pictures may only come from the project folder Claude Code works in. For other folders, or for Claude Desktop, name them in `AGINE_IMAGES`, separated by `:`.
+- Reference pictures may only come from the project folder Claude Code works in. For other folders, or for Claude Desktop, name them in `AGINE_IMAGES`, separated by `:`, or by `;` on Windows.
 - With another port, set `AGINE_PORT` for the MCP server too: `claude mcp add --scope user --env AGINE_PORT=5276 --transport stdio agine -- node /path/to/Agine/bin/mcp.mjs`. In Claude Desktop, add `"env": { "AGINE_PORT": "5276" }`.
 
 </details>
@@ -138,11 +140,11 @@ The details, and how to repeat the tests, are in [docs/engine-tests.md](docs/eng
 
 ## Settings
 
-Set these before `npm start` if you need them:
+Set these before `npm start` if you need them, on Windows for example with `$env:AGINE_PORT=5276` in PowerShell:
 
 | Name | Meaning | Normally |
 |---|---|---|
-| `AGINE_HOME` | where models, presets and jobs are kept | `~/Agine` |
+| `AGINE_HOME` | where models, presets and jobs are kept | `Agine` in your home folder |
 | `AGINE_PORT` | the page's port | `5275` |
 | `AGINE_MODEL` | the Claude model | `opus` |
 | `AGINE_BLENDER`, `AGINE_CLAUDE` | where the programs are | found by themselves |
@@ -151,7 +153,7 @@ Set these before `npm start` if you need them:
 
 ```bash
 npm test                # the app
-npm run test:blender    # the Blender kit, needs Blender
+npm run test:blender    # the Blender kit, needs Blender (on Windows, run blender/tests/all.sh in Git Bash)
 npm run typecheck
 npm run site:preview    # the website, at http://127.0.0.1:5293
 ```

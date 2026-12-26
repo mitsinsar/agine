@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, realpathSync, renameSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { exportFiles } from "./blender.ts";
-import { runProcess } from "./process.ts";
+import { move, remove } from "./files.ts";
+import { zip } from "./system.ts";
 
 /** What the export menu offers. `tested` is only true after a real import, see docs/engine-tests.md. */
 export const ENGINES = [
@@ -23,16 +24,15 @@ export function exportVersion(versionDir: string, engine: Engine, name: string):
 
 async function make(versionDir: string, engine: Engine, name: string): Promise<Exported> {
   const root = join(versionDir, "exports", engine), part = `${root}.part`, title = fileName(name, engine);
-  rmSync(part, { recursive: true, force: true });
+  remove(part);
   mkdirSync(join(part, title), { recursive: true });
   try {
     const error = await exportFiles(realpathSync(versionDir), realpathSync(join(part, title)), engine);
     if (error) throw new Error(`The export did not work: ${error.message}`);
-    const zipped = await runProcess("/usr/bin/ditto", ["-c", "-k", "--norsrc", "--keepParent", title, `${title}.zip`], { cwd: part, timeoutMs: 60_000 });
-    if (zipped.code !== 0 || !existsSync(join(part, `${title}.zip`))) throw new Error("The export could not be packed into a zip file.");
-    rmSync(root, { recursive: true, force: true });
-    renameSync(part, root);
-  } finally { rmSync(part, { recursive: true, force: true }); }
+    if (!await zip(part, title) || !existsSync(join(part, `${title}.zip`))) throw new Error("The export could not be packed into a zip file.");
+    remove(root);
+    move(part, root);
+  } finally { remove(part); }
   return { folder: join(root, title), zip: join(root, `${title}.zip`) };
 }
 

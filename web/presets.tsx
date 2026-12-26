@@ -6,6 +6,7 @@ import { Making } from "./model.tsx";
 import { Confirm, count, Facet, Icon, Images, JobStatus, nameSize, plainImages, Room, roomStyle, useAction } from "./parts.tsx";
 import { PRESET_ROOM, presetRoom } from "./rooms.ts";
 import { Choice, Movement, PaletteStrip } from "./options.tsx";
+import { TRASH } from "./system.ts";
 import { Stage } from "./stage.tsx";
 import { Count, DemoStage, Slider } from "./triangles.tsx";
 import { OPTION_NAMES, OPTION_WORDS, say } from "./words.ts";
@@ -168,8 +169,8 @@ function Finished({ state, preset, job }: { state: State; preset: Preset; job?: 
           </dl>
         </section>
       </div>
-      {asking && <Confirm title="Discard this draft?" action="Move to Trash" onClose={() => setAsking(false)} onDo={async () => { await send("POST", `${path}/discard`); await refreshNow(); }}>
-        <p>{preset.approved ? `The draft moves to the Trash. Version ${preset.approved.version} stays in use.` : "It was never approved, so the whole preset moves to the Trash."}</p></Confirm>}
+      {asking && <Confirm title="Discard this draft?" action={`Move to ${TRASH}`} onClose={() => setAsking(false)} onDo={async () => { await send("POST", `${path}/discard`); await refreshNow(); }}>
+        <p>{preset.approved ? `The draft moves to the ${TRASH}. Version ${preset.approved.version} stays in use.` : `It was never approved, so the whole preset moves to the ${TRASH}.`}</p></Confirm>}
     </div>
   );
 }
@@ -181,7 +182,7 @@ function Change({ path, from, replaces }: { path: string; from: "draft" | "appro
       <div className="ask"><textarea rows={2} aria-label="What to change" value={request} placeholder="Smaller heads, colder colors" onChange={(e) => setRequest(e.target.value)} />
         <div className="row"><Images quiet label="Images" images={images} onChange={setImages} /><button className="go" disabled={busy || (!request.trim() && !images.length)}>Ask</button></div></div>
       {error && <p className="problem" role="alert">{error}</p>}
-      <p className="hint">{replaces ? "Makes a new draft. The draft you have now moves to the Trash." : "Makes a draft for you to approve."}</p>
+      <p className="hint">{replaces ? `Makes a new draft. The draft you have now moves to the ${TRASH}.` : "Makes a draft for you to approve."}</p>
     </form>
   );
 }

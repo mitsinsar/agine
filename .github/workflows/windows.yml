@@ -1,0 +1,61 @@
+name: Windows
+on:
+  push:
+    branches: [main, windows-support]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  tests:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [app 1/4, app 2/4, app 3/4, app 4/4, kit]
+    name: ${{ matrix.part }}
+    env:
+      BLENDER: blender-5.2.6-windows-x64
+      BLENDER_SHA256: 005457c5228eb777adadc3587a8d8eef864cac730b92001f6cffd1918c1f033e
+      # GitHub's machines have no graphics card. Mesa draws without one.
+      MESA: mesa3d-26.3.3-release-msvc.7z
+      MESA_SHA256: 13e1eac06eae95235d9fc539479e76249aae620073db2a9f3724c25a4d92f48c
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install Blender
+        shell: powershell
+        run: |
+          function Fetch($url, $sha, $to) {
+            curl.exe -sSfL --retry 3 -o $to $url
+            if ($LASTEXITCODE) { throw "$url could not be downloaded" }
+            if ((Get-FileHash $to -Algorithm SHA256).Hash -ne $sha) { throw "$url is not the expected file" }
+          }
+          Fetch "https://download.blender.org/release/Blender5.2/$env:BLENDER.zip" $env:BLENDER_SHA256 "$env:RUNNER_TEMP\blender.zip"
+          Fetch "https://github.com/pal1000/mesa-dist-win/releases/download/26.3.3/$env:MESA" $env:MESA_SHA256 "$env:RUNNER_TEMP\mesa.7z"
+          $to = "$env:ProgramFiles\Blender Foundation"
+          [void](New-Item -ItemType Directory -Force -Path $to)
+          & "$env:SystemRoot\System32\tar.exe" -xf "$env:RUNNER_TEMP\blender.zip" -C $to
+          if ($LASTEXITCODE) { throw 'Blender could not be unpacked' }
+          Rename-Item "$to\$env:BLENDER" 'Blender 5.2'
+          7z x "$env:RUNNER_TEMP\mesa.7z" "-o$env:RUNNER_TEMP\mesa" x64\*.dll > $null
+          if ($LASTEXITCODE) { throw 'Mesa could not be unpacked' }
+          foreach ($f in 'opengl32.dll', 'libgallium_wgl.dll') { Get-Content "$env:RUNNER_TEMP\mesa\x64\$f" -Encoding Byte -ReadCount 0 | Set-Content "$to\Blender 5.2\$f" -Encoding Byte }
+          "$to\Blender 5.2" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - run: npm ci
+        if: matrix.part != 'kit'
+      - name: Test the app
+        if: matrix.part != 'kit'
+        shell: bash
+        run: part="${{ matrix.part }}"; npx vitest run --shard "${part#app }"
+      - name: Test the Blender kit
+        if: matrix.part == 'kit'
+        shell: bash
+        run: blender/tests/all.sh

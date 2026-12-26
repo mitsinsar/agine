@@ -7,7 +7,7 @@ const MAX = 10_000_000, MAX_ALL = 60_000_000;               // the app refuses l
 
 /** The folders pictures may come from: the project the client works in, and what the owner names in AGINE_IMAGES. */
 export function imageFolders() {
-  const real = (p: string) => { try { return realpathSync(p); } catch { return; } };
+  const real = (p: string) => { try { return realpathSync.native(p); } catch { return; } };
   const project = real(process.env.CLAUDE_PROJECT_DIR ?? process.cwd()), home = real(homedir());
   // Claude Desktop starts servers in / and a terminal often in the home folder. Neither is a project
   const open = project && project !== parse(project).root && !`${home}${sep}`.startsWith(project + sep) ? [project] : [];
@@ -21,7 +21,7 @@ export function readImages(paths: string[]): string[] {
   return paths.map((path) => {
     if (!isAbsolute(path)) throw new AppError(`Give the full path of the image, not "${path}".`);
     let at: string;
-    try { at = realpathSync(path); } catch { throw new AppError(`There is no file at ${path}.`); }           // follows links, so what counts is where the file really is
+    try { at = realpathSync.native(path); } catch { throw new AppError(`There is no file at ${path}.`); }           // follows links, so what counts is where the file really is
     if (!folders.some((f) => at.startsWith(f.endsWith(sep) ? f : f + sep))) throw new AppError(folders.length ? `${path} is outside the folders pictures may come from: ${folders.join(", ")}. Copy it into one of them, or ask the user to add its folder to AGINE_IMAGES for this MCP server.` : "No folder is open for pictures. Ask the user to set AGINE_IMAGES for this MCP server to the folder with the reference pictures.");
     const file = openSync(at, "r");
     try {

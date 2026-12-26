@@ -1,11 +1,11 @@
-import { execFile } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import type { Report } from "./blender.ts";
 import { usedColors, type Colors, type Used } from "./colors.ts";
+import { move, remove } from "./files.ts";
 import { jobDir, type GearTriangles, type JobState } from "./job.ts";
 import type { Options } from "./options.ts";
+import { moveToTrash } from "./system.ts";
 
 export type Version = {
   n: number; status: "draft" | "saved"; created: string; jobId: string; request?: string; note?: string; weapon: string; body: string; weaponNote?: string; /** For an item: whether a character can hold it. */ held?: boolean;
@@ -21,7 +21,6 @@ export type Model = {
 export type Trash = (path: string) => Promise<void>;
 
 const FILES = ["character.py", "character.blend", "character.glb", "thumb.png", "still.png", "motion.png", "report.json"];
-export const moveToTrash: Trash = async (path) => { await promisify(execFile)("/usr/bin/trash", [path]); };
 
 /** The finished characters. Plain folders are the only record, so a copy of them is a complete backup. */
 export class Library {
@@ -56,11 +55,11 @@ export class Library {
 
     const from = join(jobDir(this.home, job.workJob), "rounds", String(job.bestRound));
     const report: Report = JSON.parse(readFileSync(join(from, "report.json"), "utf8")), n = old?.nextVersion ?? 1, to = this.versionDir(id, n);
-    rmSync(`${to}.part`, { recursive: true, force: true });
-    rmSync(to, { recursive: true, force: true });
+    remove(`${to}.part`);
+    remove(to);
     mkdirSync(`${to}.part`, { recursive: true });
     for (const f of FILES) copyFileSync(join(from, f), join(`${to}.part`, f));
-    renameSync(`${to}.part`, to);
+    move(`${to}.part`, to);
 
     const painted = job.kind === "colors";                 // the owner has seen it already
     const version: Version = {
@@ -138,7 +137,7 @@ export class Library {
     const { weapon, body } = m.versions.find((v) => v.n === m.current)!;
     const to = { ...m, weapon, body, changed: new Date().toISOString() }, file = join(this.dir(m.id), "model.json");
     writeFileSync(`${file}.tmp`, JSON.stringify(to, null, 1));
-    renameSync(`${file}.tmp`, file);
+    move(`${file}.tmp`, file);
     return to;
   }
 }

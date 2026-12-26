@@ -6,8 +6,8 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import type { ClaudeOptions } from "../src/claude.ts";
 import { continueJob, createChange, createJob, type JobState } from "../src/job.ts";
 import { drawPreview, Live, readGlb, worthDrawing, type LiveView } from "../src/live.ts";
-import { ROOT } from "../src/paths.ts";
-import { fakeBuild, xyz } from "./helpers.ts";
+import { ROOT, WINDOWS } from "../src/paths.ts";
+import { fakeBuild, leftovers, xyz } from "./helpers.ts";
 
 let dir: string;
 beforeEach(() => { dir = realpathSync(mkdtempSync(join(tmpdir(), "agine-"))); });
@@ -137,8 +137,10 @@ test("a file made by generated code is only passed on when it is a complete mode
   for (const bad of ["", "secret", Buffer.concat([good, Buffer.from("more")]), glb({ meshes: [] }), glb(null), glb({ meshes: [{}], images: [{ uri: "https://example.com/x.png" }] }), glb({ meshes: [{}], buffers: [{ uri: "/api/state" }] })]) expect(seen(bad)).toBeUndefined();
   rmSync(at); writeFileSync(join(dir, "other"), good); symlinkSync(join(dir, "other"), at);
   expect(readGlb(at)).toBeUndefined();
-  rmSync(at); execFileSync("mkfifo", [at]);
-  expect(readGlb(at)).toBeUndefined();                                                    // and does not wait forever for someone to write
+  if (!WINDOWS) {
+    rmSync(at); execFileSync("mkfifo", [at]);
+    expect(readGlb(at)).toBeUndefined();                                                  // and does not wait forever for someone to write
+  }
   rmSync(at); mkdirSync(at);
   expect(readGlb(at)).toBeUndefined();
 });
@@ -160,8 +162,8 @@ test("a preview is locked in like a build: no files outside its folder, no netwo
   const out = join(homedir(), "agine-live-escape.txt");
   writeFileSync(join(dir, "job.json"), "{}");
   // an escape that works adds a shape, and one that fails in another way than being forbidden loses the last one
-  const tries = [`open(${JSON.stringify(out)}, "w")`, `open(${JSON.stringify(join(dir, "job.json"))}, "w")`, `os.listdir(${JSON.stringify(join(homedir(), ".ssh"))})`, `subprocess.run(["/usr/bin/true"])`, `socket.create_connection(("1.1.1.1", 443), 3)`];
-  const lines = tries.map((t) => `    try: ${t}; m.block((1, 1, 1), "steel", "chest")\n    except PermissionError: pass\n`).join("");
+  const tries = [`open(${JSON.stringify(out)}, "w")`, `open(${JSON.stringify(join(dir, "job.json"))}, "w")`, `os.listdir(${JSON.stringify(WINDOWS ? homedir() : join(homedir(), ".ssh"))})`, WINDOWS ? `subprocess.run(["cmd.exe", "/c", "exit"])` : `subprocess.run(["/usr/bin/true"])`, `socket.create_connection(("1.1.1.1", 443), 3)`];
+  const lines = tries.map((t) => `    try: ${t}; m.block((1, 1, 1), "steel", "chest")\n    except OSError as e:\n        if not isinstance(e, PermissionError) and getattr(e, "winerror", 0) != 367: raise\n`).join("");
   const plain = await draw(HEAD + block(1) + block(2)), locked = await draw(HEAD.replace("def body", "import os, subprocess, socket\ndef body") + block(1) + lines + block(2));
   expect(locked!.length).toBe(plain!.length);
   expect(existsSync(out)).toBe(false);
@@ -174,7 +176,7 @@ test("a preview that hangs is stopped with everything it started", async () => {
   await expect(run).rejects.toThrow(/abort/i);
   expect(Date.now() - began).toBeLessThan(3500);
   expect(readdirSync(dir)).toEqual([]);
-  expect(() => execFileSync("pgrep", ["-f", dir])).toThrow();
+  expect(leftovers(dir)).toBe("");
 });
 
 /** A job whose Claude writes in pieces, with the real previews. */
@@ -214,5 +216,5 @@ test("canceling a job in the middle of a preview leaves no folder and no Blender
   expect(end.status).toBe("interrupted");
   expect(told).toEqual([]);
   expect(existsSync(folder)).toBe(false);
-  expect(() => execFileSync("pgrep", ["-f", dir])).toThrow();
+  expect(leftovers(dir)).toBe("");
 });

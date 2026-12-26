@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { ROOT } from "../src/paths.ts";
+import { ROOT, WINDOWS } from "../src/paths.ts";
 
 let home: string;
 beforeEach(() => { home = realpathSync(mkdtempSync(join(tmpdir(), "agine-"))); });
@@ -20,7 +20,8 @@ function generate(env: object) {
 }
 const until = async (ok: () => boolean) => { for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 100)); };
 
-test.each(["SIGHUP", "SIGINT"] as const)("%s stops Claude and marks the job interrupted", async (signal) => {
+// Windows has no signals to send
+test.skipIf(WINDOWS).each(["SIGHUP", "SIGINT"] as const)("%s stops Claude and marks the job interrupted", async (signal) => {
   const g = generate({ FAKE_CLAUDE: "hang" });
   await until(() => existsSync(join(home, "log")));
   if (signal === "SIGHUP") { g.child.stdout.destroy(); g.child.stderr.destroy(); }      // the terminal is gone
