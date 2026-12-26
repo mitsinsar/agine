@@ -10,7 +10,7 @@ test("the nearest level by ratio", () => {
   expect(nearestDemo("humanoid", 730).level).toBe(1000);
   expect(nearestDemo("item", 5000).level).toBe(5000);
   expect(nearestDemo(undefined, 3000)).toMatchObject({ level: 3500, url: "/files/demos/humanoid-3500.glb" });
-  for (const kind of ["humanoid", "quadruped", "weapon", "shield", "item"]) for (const n of [50, 500, 5000, 20_000]) {
+  for (const kind of ["humanoid", "quadruped", "weapon", "shield", "item", "building", "nature", "vehicle", "prop"]) for (const n of [50, 500, 5000, 20_000]) {
     const d = nearestDemo(kind, n);
     expect(d.triangles).toBeLessThanOrEqual(d.level);
     expect(readFileSync(join(ROOT, demoFile(d.url.split("/").at(-1)!)!)).subarray(0, 4).toString()).toBe("glTF");

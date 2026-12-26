@@ -11,6 +11,8 @@ export type Held = string | "none" | undefined;
 export type Paint = { palette: Record<string, string>; colors: Colors; lit?: { part: Part; name: string } };
 /** Where a figure stands on the canvas, in pixels. It may swing its arms past this. */
 export type Box = { x: number; y: number; w: number; h: number };
+/** An animal shows its side, and so does a car, a little less. Everything else faces the front. */
+export const sideways = (s: THREE.Vector3, alive: boolean) => s.z > s.x * 1.5 && s.z > s.y ? alive ? 1.05 : .8 : undefined;
 export const VIEW = 20;
 /** How a model takes the place of what stands there: at once, or from the floor up. One that still grows never makes the camera come closer. */
 export type Arrival = { gently?: boolean; growing?: boolean };
@@ -32,6 +34,8 @@ export class Figure {
   private mixer?: THREE.AnimationMixer;
   private clips: THREE.AnimationClip[] = [];
   private gear: THREE.Object3D[] = [];
+  /** Has a skeleton. Buildings and cars have clips too, but none. */
+  private living = false;
   private clip = "idle"; private gearShown = true; private closed = false; private wanted = 0; private changed: () => void;
   private slots = new Map<Slot, { bone: THREE.Object3D; own: THREE.Object3D[]; place: THREE.Matrix4 }>(); private held = new Map<Slot, THREE.Object3D>(); private wish: Partial<Record<Slot, Held>> = {}; private shows: Partial<Record<Slot, Held>> = {};
   private edges = false; private lines: THREE.Mesh[] = []; private colors?: Record<string, string>; private paint?: THREE.Texture;
@@ -72,12 +76,14 @@ export class Figure {
       }
       if ((o as THREE.Mesh).isMesh) sharp(o as THREE.Mesh);
     });
+    this.living = false; this.root.traverse((o) => { this.living ||= !!(o as THREE.SkinnedMesh).isSkinnedMesh; });
     this.sortParts();
     const box = new THREE.Box3().setFromObject(this.root), s = box.getSize(new THREE.Vector3()), across = Math.hypot(s.x, s.z);
     // characters swing their arms and weapons, so they get room; an item fills the view
-    this.size = this.clips.length ? { height: Math.max(.6, box.max.y), width: Math.max(1.2, s.x, s.z) } : { height: Math.max(.05, box.max.y), width: Math.max(.05, across) };
-    const long = this.clips.length > 0 && s.z > s.x * 1.5 && s.z > s.y;
-    if (long && (first || !gently)) this.turn = 1.05; else if (long) this.turnTo = 1.05;                                                             // an animal shows its side
+    this.size = this.living ? { height: Math.max(.6, box.max.y), width: Math.max(1.2, s.x, s.z) } : { height: Math.max(.05, box.max.y), width: Math.max(.05, across) };
+    const to = sideways(s, this.living), long = this.living && !!to;
+    // what is still growing changes its shape all the time, so it stays as it stood
+    if (to && (first || !gently)) this.turn = to; else if (to && !growing) this.turnTo = to;
     // gear can stand out to one side only, so the reach is measured in the pose and turn you see first
     const idle = this.clips.find((c) => c.name === "idle");
     if (idle && !long) {
@@ -91,7 +97,7 @@ export class Figure {
     // the first part of a half-finished one must not fill the whole view, and a new part must not make the others jump
     if (least) this.size = { height: Math.max(this.size.height, least.height * by), width: Math.max(this.size.width, least.width * by) };
     this.growing = growing;
-    this.spreadTo = long ? this.size.width * .46 : this.clips.length || (growing && this.size.height > this.size.width) ? this.size.height * .34 : this.size.width * .56;
+    this.spreadTo = long ? this.size.width * .46 : this.living || (growing && this.size.height > this.size.width) ? this.size.height * .34 : this.size.width * .56;
     if (first || !gently || still) { this.view = { ...this.size }; this.spread = this.spreadTo; }
     this.floor.scale.setScalar(this.spread);
     this.floor.position.y = -.004 * Math.min(1, this.size.height);
@@ -148,7 +154,10 @@ export class Figure {
     this.clip = name;
     this.mixer?.stopAllAction();
     const found = this.clips.find((c) => c.name === name);
-    if (found) this.mixer?.clipAction(found).play();
+    if (!found) return;
+    const action = this.mixer!.clipAction(found);
+    if (name === "open") { action.setLoop(THREE.LoopOnce, 1); action.clampWhenFinished = true; }      // a door that has opened stays open
+    action.play();
   }
   step(seconds: number) {
     this.mixer?.update(seconds);
@@ -178,9 +187,9 @@ export class Figure {
   wait(gather: Gather) {
     if (this.root || this.closed) { gather.close(); return; }
     this.gather = gather;
-    const { height, width, long } = gather.size;
+    const { height, width, turn } = gather.size;
     this.size = { height, width }; this.view = { ...this.size };
-    if (long) this.turn = 1.05;
+    if (turn) this.turn = turn;
     this.floor.scale.setScalar(this.spread = this.spreadTo = this.size.height * .34);
     this.floor.visible = true;
     this.light();
@@ -215,8 +224,11 @@ export class Figure {
   recolor(colors?: Record<string, string>) {
     this.colors = colors;
     if (!colors || !this.root) return;
+    // roles were added at the end when buildings came, and the older demos have only the first ones
+    let wide = 0;
+    this.root.traverse((o) => { const map = ((o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined)?.map; if (map) wide = (map.image as { width: number }).width; });
     this.paint?.dispose();
-    this.paint = paletteOf(Object.keys(ROLES).map((r) => colors[r] ?? ROLES[r]!));
+    this.paint = paletteOf(Object.keys(ROLES).slice(0, wide).map((r) => colors[r] ?? ROLES[r]!));
     this.root.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m?.map) { if (m.map !== this.paint) m.map.dispose(); m.map = this.paint!; m.needsUpdate = true; } });
   }
 
@@ -228,7 +240,7 @@ export class Figure {
     this.root!.traverse((o) => {
       const mesh = o as THREE.Mesh, map = mesh.isMesh ? (mesh.material as THREE.MeshStandardMaterial).map : undefined;
       if (!map) return;
-      const part = own.get(o) ?? (this.clips.length ? "body" : "item"), known = this.parts.get(part) ?? { meshes: [], wide: (map.image as { width: number }).width };
+      const part = own.get(o) ?? (this.living ? "body" : "item"), known = this.parts.get(part) ?? { meshes: [], wide: (map.image as { width: number }).width };
       mesh.material = (mesh.material as THREE.Material).clone();
       known.meshes.push(mesh);
       this.parts.set(part, known);

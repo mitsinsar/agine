@@ -9,7 +9,7 @@ import type { Options } from "./options.ts";
 
 export type Version = {
   n: number; status: "draft" | "saved"; created: string; jobId: string; request?: string; note?: string; weapon: string; body: string; weaponNote?: string; /** For an item: whether a character can hold it. */ held?: boolean;
-  problems: string[]; triangles: number; /** What the owner chose. */ target?: number; options?: Options; /** The most it could have, when its gear needs more than usual. */ limit?: number; gear?: GearTriangles; /** What the owner painted over the preset's colors. */ colors?: Colors; height: number; speeds?: { walk: number; run: number }; rounds: number; seconds: number; costUsd: number;
+  problems: string[]; triangles: number; /** What the owner chose. */ target?: number; options?: Options; /** The most it could have, when its gear needs more than usual. */ limit?: number; gear?: GearTriangles; /** What the owner painted over the preset's colors. */ colors?: Colors; height: number; speeds?: { walk: number; run: number }; /** Of what stands in the world. */ size?: [number, number, number]; moving?: { name: string; move: string }[]; drive?: number; rounds: number; seconds: number; costUsd: number;
 };
 export type Model = {
   id: string; name: string; description: string; tags: string[]; preset: string; presetVersion: number;
@@ -67,6 +67,7 @@ export class Library {
       n, status: painted ? "saved" : "draft", created: now, jobId: job.id, weapon: report.meta.weapon_type, body: report.meta.body ?? "humanoid", ...(job.request ? { request: job.request } : {}), ...(job.note ? { note: job.note } : {}),
       ...(report.meta.weapon_note ? { weaponNote: report.meta.weapon_note } : {}),
       problems: [...new Set([...report.checks.filter((c) => !c.ok && !c.warn_only), ...job.rounds.find((r) => r.n === job.bestRound)?.failed ?? []].map((c) => c.detail))], ...(job.triangles ? { target: job.triangles } : {}), ...(job.options ? { options: job.options } : {}), ...(job.limit ? { limit: job.limit } : {}), ...(job.gear ? { gear: job.gear } : {}), ...(job.colors && Object.keys(job.colors).length ? { colors: job.colors } : {}), triangles: report.triangles, height: report.height, ...(report.speeds ? { speeds: report.speeds } : {}), ...(report.meta.held !== undefined ? { held: report.meta.held } : {}),
+      ...(report.size ? { size: report.size } : {}), ...(report.meta.moving ? { moving: report.meta.moving.map(({ name, move }) => ({ name, move })) } : {}), ...(report.drive ? { drive: report.drive } : {}),
       rounds: job.rounds.length, seconds: job.seconds, costUsd: job.costUsd,
     };
     const model: Model = old ?? {

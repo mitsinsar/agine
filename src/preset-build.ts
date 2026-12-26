@@ -56,11 +56,11 @@ export function applyFixed(style: Style, fixed: PresetOptions | undefined): Styl
 }
 
 /** The app's rules for writing characters, with this preset's parts, style and colors in their places. */
-export function joinGuide(name: string, style: Style, text: string, base = "GUIDE.md") {
+export function joinGuide(name: string, style: Style, text: string, base = "GUIDE.md", more: Record<string, string> = {}) {
   const at = text.search(/^## Style\s*$/m), parts = text.search(/^## Shared parts\s*$/m);
   if (parts < 0 || at < 0 || at < parts) throw new Error('STYLE.md needs two sections, in this order: "## Shared parts" and "## Style"');
   const put: Record<string, string> = {
-    NAME: name, PARTS: text.slice(parts, at).trim(), STYLE: text.slice(at).trim(), COLORS: Object.keys(style.palette).join(", "), BUDGET: style.triangle_budget.toLocaleString("en-US"),
+    NAME: name, PARTS: text.slice(parts, at).trim(), STYLE: text.slice(at).trim(), COLORS: Object.keys(style.palette).join(", "), METALS: style.metals?.join(", ") || "none", BUDGET: style.triangle_budget.toLocaleString("en-US"), ...more,
   };
   return readFileSync(join(ROOT, "presets/base", base), "utf8").replace(/\{\{([A-Z]+)\}\}/g, (_, key: string) => put[key]!);
 }

@@ -14,7 +14,11 @@
   "fur": "8D8A86",
   "fur_light": "CFC8BA",
   "bone": "E6DFCB",
-  "ink": "231F26"
+  "ink": "231F26",
+  "leaf": "6E9A4B",
+  "plaster": "D9CDB0",
+  "tile": "A8483A",
+  "glass": "33425C"
  },
  "humanoid": [
   {
@@ -184,6 +188,150 @@
   {
    "level": 5000,
    "triangles": 4884
+  }
+ ],
+ "building": [
+  {
+   "level": 200,
+   "triangles": 198
+  },
+  {
+   "level": 500,
+   "triangles": 474
+  },
+  {
+   "level": 1000,
+   "triangles": 950
+  },
+  {
+   "level": 2000,
+   "triangles": 1934
+  },
+  {
+   "level": 3500,
+   "triangles": 3480
+  },
+  {
+   "level": 6000,
+   "triangles": 5118
+  },
+  {
+   "level": 12000,
+   "triangles": 11544
+  },
+  {
+   "level": 20000,
+   "triangles": 19566
+  }
+ ],
+ "nature": [
+  {
+   "level": 50,
+   "triangles": 48
+  },
+  {
+   "level": 100,
+   "triangles": 88
+  },
+  {
+   "level": 200,
+   "triangles": 192
+  },
+  {
+   "level": 400,
+   "triangles": 392
+  },
+  {
+   "level": 800,
+   "triangles": 784
+  },
+  {
+   "level": 1500,
+   "triangles": 1476
+  },
+  {
+   "level": 3000,
+   "triangles": 2908
+  },
+  {
+   "level": 5000,
+   "triangles": 4998
+  },
+  {
+   "level": 10000,
+   "triangles": 9512
+  }
+ ],
+ "vehicle": [
+  {
+   "level": 200,
+   "triangles": 196
+  },
+  {
+   "level": 500,
+   "triangles": 494
+  },
+  {
+   "level": 1000,
+   "triangles": 970
+  },
+  {
+   "level": 2000,
+   "triangles": 1966
+  },
+  {
+   "level": 3500,
+   "triangles": 3474
+  },
+  {
+   "level": 6000,
+   "triangles": 5964
+  },
+  {
+   "level": 12000,
+   "triangles": 11796
+  },
+  {
+   "level": 20000,
+   "triangles": 19604
+  }
+ ],
+ "prop": [
+  {
+   "level": 50,
+   "triangles": 42
+  },
+  {
+   "level": 100,
+   "triangles": 90
+  },
+  {
+   "level": 200,
+   "triangles": 174
+  },
+  {
+   "level": 400,
+   "triangles": 392
+  },
+  {
+   "level": 800,
+   "triangles": 776
+  },
+  {
+   "level": 1500,
+   "triangles": 1416
+  },
+  {
+   "level": 3000,
+   "triangles": 2984
+  },
+  {
+   "level": 5000,
+   "triangles": 4824
+  },
+  {
+   "level": 10000,
+   "triangles": 9912
   }
  ]
 }

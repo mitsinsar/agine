@@ -1,4 +1,4 @@
-"""Process 1 for a weapon, shield or item: turns <job>/character.py, a copy of Claude's item.py, into <job>/character.blend.
+"""Process 1 for a weapon, shield, item, building, piece of nature, vehicle or prop: turns <job>/character.py, a copy of Claude's item.py, into <job>/character.blend.
 
 blender -b --factory-startup -P blender/build_item.py -- <job dir> <preset dir>
 """
@@ -7,7 +7,7 @@ import bpy
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from agine import items
+from agine import items, world
 from agine.mesh import Model
 from agine.palette import Palette
 import build as person
@@ -25,11 +25,11 @@ def _check_contract(c, path):
     if not (isinstance(meta.get("name"), str) and meta["name"].strip()): fail('META needs a "name"')
     if not (isinstance(meta.get("tags"), list) and all(isinstance(t, str) for t in meta["tags"])): fail('META needs "tags", a list of words')
     kind = meta.get("kind")
-    if kind not in items.KINDS: fail(f'META "kind" must be one of: {", ".join(items.KINDS)}')
+    if kind not in items.KINDS + world.KINDS: fail(f'META "kind" must be one of: {", ".join(items.KINDS + world.KINDS)}')
     if kind == "weapon" and meta.get("weapon_type") not in items.WEAPONS: fail(f'META "weapon_type" of a weapon must be one of: {", ".join(items.WEAPONS)}')
     if kind == "item" and not isinstance(meta.get("held"), bool): fail('META needs "held": True for something a character holds in the hand, False for something that stands on the floor')
     return {
-        "name": meta["name"].strip(), "tags": meta["tags"], "body": kind, "held": kind != "item" or meta["held"], "weapon_type": meta["weapon_type"] if kind == "weapon" else "",
+        "name": meta["name"].strip(), "tags": meta["tags"], "body": kind, "held": kind in items.KINDS and (kind != "item" or meta["held"]), "weapon_type": meta["weapon_type"] if kind == "weapon" else "",
         **({"weapon_note": meta["weapon_note"].strip()[:200]} if isinstance(meta.get("weapon_note"), str) and meta["weapon_note"].strip() else {}),
     }
 
@@ -41,7 +41,12 @@ def build(job, preset_dir):
     m = Model(Palette(preset["palette"], preset["metals"]))
     person._guard(path, lambda: c.item(m))
     ob = person._guard(path, lambda: m.to_object("item"))
-    ob.matrix_world = items.standing(ob, meta)          # only for show: the points themselves stay where the hand needs them
+    if meta["body"] in world.KINDS:
+        def fail(message): raise person.CharacterError("ContractError", message)
+        meta |= world.contract(c.META, m.moving, fail)
+        meta |= person._guard(path, lambda: world.finish(ob, c.META, m.moving))
+    elif m.moving: raise person.CharacterError("ContractError", f"a {meta['body']} has no moving parts, so draw everything without m.part")
+    if meta["body"] not in world.KINDS: ob.matrix_world = items.standing(ob, meta)          # only for show: the points themselves stay where the hand needs them
     bpy.context.scene["agine_meta"] = json.dumps({**meta, "preset": preset["name"], "preset_version": preset["version"]})
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(job, "character.blend"))
 

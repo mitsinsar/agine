@@ -6,7 +6,7 @@ import { withGear, type Gear } from "./gear.ts";
 import type { Library, Model } from "./library.ts";
 import type { LiveView } from "./live.ts";
 import { presetSources } from "./preset-build.ts";
-import { isItemKind, type Options, type PresetOptions } from "./options.ts";
+import { isItemKind, isWorldKind, type Options, type PresetOptions } from "./options.ts";
 import type { Phase } from "./phases.ts";
 import { slugOf, type Presets } from "./presets.ts";
 
@@ -80,8 +80,8 @@ export class Queue {
     if ([...this.jobs.values()].some((j) => j.modelId === m.id)) throw new Error("A change to this model is already in progress. Finish or cancel it first.");
     const script = readFileSync(join(this.library.versionDir(m.id, o.version), "character.py"), "utf8");
     const request = o.request.trim() || !o.triangles ? o.request : `Use about ${o.triangles.toLocaleString("en-US")} triangles.`;
-    // the new request may take the weapon away or change it, so what was chosen at the start is no longer checked
-    const { weapon: _, shield: __, held: ___, ...options } = v.options ?? {};
+    // the new request may take the weapon away or paint it for winter, so what was chosen at the start no longer counts
+    const { weapon: _, shield: _s, held: _h, floors: _f, condition: _c, season: _y, wheels: _w, moves: _m, ...options } = v.options ?? {};
     return this.add(createChange({ ...o, request, triangles: o.triangles ?? v.target, limit: v.limit, gear: v.gear, colors: v.colors, ...(Object.keys(options).length ? { options } : {}), ...(isItemKind(v.body) ? { body: v.body } : {}), home: this.home, presetDir: this.presets.dir(m.preset, m.presetVersion), preset: m.preset, script, model: m }));
   }
 
@@ -135,7 +135,7 @@ export class Queue {
     if (!id) return;
     if (id === "none") return null;
     const m = this.library.get(id), v = m.versions.find((v) => v.n === m.current)!;
-    if (!isItemKind(v.body) || (v.body === "item" && !v.held)) throw new Error(`${m.name} cannot be held.`);
+    if (!isItemKind(v.body) || isWorldKind(v.body) || (v.body === "item" && !v.held)) throw new Error(`${m.name} cannot be held.`);
     if (slot === "shield" && v.body !== "shield") throw new Error(`${m.name} is not a shield.`);
     if (slot === "weapon" && v.body === "shield") throw new Error(`${m.name} is a shield, so it goes on the other arm.`);
     if (m.preset !== who.preset) throw new Error(`${m.name} belongs to another preset.`);

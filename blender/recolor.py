@@ -11,6 +11,11 @@ from agine.palette import Palette
 
 PARTS = ("body", "weapon", "shield", "item")
 
+def _objects(scene):
+    """(object, the part its colors belong to). The moving parts of a car or house hang on "item" and follow its colors."""
+    found = [scene.objects[p] for p in PARTS if p in scene.objects]
+    return [(ob, ob.name) for ob in found] + [(c, "item") for ob in found if ob.name == "item" for c in ob.children if c.type == "MESH"]
+
 def recolor(blend, colors, preset_dir):
     """The image gets the preset's columns first, then once more for every object with colors of its own.
     So a column's number modulo the number of colors gives its name, however often a model is painted."""
@@ -18,16 +23,17 @@ def recolor(blend, colors, preset_dir):
     bpy.ops.wm.open_mainfile(filepath=blend, use_scripts=False)
     names, scene, columns = list(palette), bpy.context.scene, {f"0 {c}": v for c, v in palette.items()}
     n, blocks, nodes = len(names), {}, set()
-    objects = [scene.objects[p] for p in PARTS if p in scene.objects]
-    for ob in objects:
+    objects = _objects(scene)
+    for ob, part in objects:
         nodes |= {x for m in ob.data.materials for x in m.node_tree.nodes if x.type == "TEX_IMAGE"}
-        own = {c: v for c, v in colors.get(ob.name, {}).items() if c in palette and v.upper() != palette[c].upper()}
-        blocks[ob.name] = len(columns) // n if own else 0
-        if own: columns |= {f"{blocks[ob.name]} {c}": own.get(c, v) for c, v in palette.items()}
+        own = {c: v for c, v in colors.get(part, {}).items() if c in palette and v.upper() != palette[c].upper()}
+        if part in blocks: continue
+        blocks[part] = len(columns) // n if own else 0
+        if own: columns |= {f"{blocks[part]} {c}": own.get(c, v) for c, v in palette.items()}
     old = {x.image for x in nodes}
     was = next(iter(old)).size[0]
-    for ob in objects:
-        for d in ob.data.uv_layers[0].data: d.uv.x = (blocks[ob.name] * n + int(d.uv.x * was) % n + .5) / len(columns)
+    for ob, part in objects:
+        for d in ob.data.uv_layers[0].data: d.uv.x = (blocks[part] * n + int(d.uv.x * was) % n + .5) / len(columns)
     for im in old: im.name = "old"
     new = Palette(columns).image()
     for x in nodes: x.image = new

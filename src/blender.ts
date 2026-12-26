@@ -10,8 +10,9 @@ export type Check = {
   frames: Record<string, number[]>; warn_only: boolean;
 };
 export type Report = {
-  ok: boolean; checks: Check[]; triangles: number; height: number; /** Only for what walks. */ speeds?: { walk: number; run: number };
-  meta: { name: string; tags: string[]; weapon_type: string; weapon_note?: string; body?: string; /** For an item: whether a character can hold it. */ held?: boolean; gear?: string[]; preset: string; preset_version: number };
+  ok: boolean; checks: Check[]; triangles: number; height: number; /** Width, length and height of what stands in the world, in meters. */ size?: [number, number, number]; /** The speed in meters per second at which its wheels do not slip. */ drive?: number; /** Only for what walks. */ speeds?: { walk: number; run: number };
+  meta: { name: string; tags: string[]; weapon_type: string; weapon_note?: string; body?: string; /** For an item: whether a character can hold it. */ held?: boolean; gear?: string[]; preset: string; preset_version: number;
+    /** Of what stands in the world: see blender/agine/world.py. */ wheels?: number; moving?: { name: string; move: string }[]; clips?: Record<string, number> };
 };
 export type BuildError = { type: string; message: string; line?: number };
 export type BuildResult = { ok: true; dir: string; report: Report } | { ok: false; error: BuildError };

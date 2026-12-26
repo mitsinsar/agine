@@ -7,7 +7,8 @@ import { Viewer, type Box, type Held, type Paint, type Slot } from "./viewer.ts"
 import { CLIPS, say } from "./words.ts";
 
 /** The moment of each clip that shows best what it is. */
-const MOMENT: Record<string, number> = { idle: 0, walk: .25, run: .3, still: 0 };
+const MOMENT: Record<string, number> = { idle: 0, walk: .25, run: .3, still: 0, open: .99, drive: .06, spin: .06, sway: .25, aim: .25 };
+const FIRST = ["idle", "walk", "run", "drive", "spin", "sway", "aim"];
 type Layout = (w: number, h: number) => (Box | undefined)[];
 const one: Layout = (w, h) => w > 600 ? [{ x: w * .37, y: 40, w: w * .57, h: h - 40 - 176 }] : [{ x: w * .06, y: 236, w: w * .88, h: Math.max(160, h - 236 - (w > 480 ? 200 : 236)) }];
 
@@ -56,6 +57,8 @@ export function Stage({ name, src, color, weapon, hold, paint, cards, edges: sta
     // a half-finished model is measured by the loose triangles, so they come first
     void Promise.resolve(growth?.growing ? gathered.current : undefined).then(() => viewer.current === x ? Promise.all(src.map((s, i) => x.figures[i]!.load(s, { gently: !!growth, growing: growth?.growing }))) : []).then((found) => {
       if (viewer.current !== x || !found.length || found.some((c) => !c)) return;
+      // what has no legs starts with what it does all the time, if there is such a thing
+      if (!growth?.growing && !found[0]!.includes("idle")) { const first = ["drive", "spin", "sway"].find((c) => found[0]!.includes(c)) ?? "still"; setClip(first); for (const f of x.figures) f.play(first); }
       setClips(found[0]!.filter((c) => found.every((f) => f!.includes(c)) || c.startsWith("attack_"))); setHasGear(x.figures.some((f) => f.hasGear));
     }, () => { if (viewer.current === x && !growth?.growing) setError("The model could not be shown. Its file may be missing."); });
   }, [all]);
@@ -64,7 +67,7 @@ export function Stage({ name, src, color, weapon, hold, paint, cards, edges: sta
   useEffect(() => { for (const f of figures()) f.repaint(paint); }, [paint, many]);
   const attacks = clips.filter((c) => c.startsWith("attack_")), own = weapon ? `attack_${weapon}` : attacks.length === 1 ? attacks[0] : "";
   const play = (c: string) => { setClip(c); for (const f of figures()) f.play(c); };
-  const rest = attacks.filter((c) => c !== own), main = ["idle", "walk", "run", ...clips.filter((c) => !["idle", "walk", "run"].includes(c) && !rest.includes(c))].filter((c) => clips.includes(c));
+  const rest = attacks.filter((c) => c !== own), main = [...FIRST, ...clips.filter((c) => !FIRST.includes(c) && !rest.includes(c))].filter((c) => clips.includes(c));
   const others = own ? "Other attacks" : "Attacks";
   const more = rest.length > 0 && <label className="select"><select aria-label={others} value={rest.includes(clip) ? clip : ""} onChange={(e) => play(e.target.value)}><option value="" disabled>{others}</option>{rest.map((c) => <option key={c} value={c}>{say(CLIPS, c)}</option>)}</select><Icon name="down" /></label>;
   return (

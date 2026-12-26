@@ -7,7 +7,7 @@ import type { Model, Version } from "./library.ts";
 import { address, AppError, get, post, request } from "./mcp-app.ts";
 import { readImages } from "./mcp-images.ts";
 import type { Schema } from "./mcp-schema.ts";
-import { clampTriangles, isItemKind, MOTION, OPTIONS_FOR, WORDS } from "./options.ts";
+import { clampTriangles, isItemKind, isWorldKind, kindOf, MOTION, OPTIONS_FOR, usualTriangles, WORDS } from "./options.ts";
 import type { Preset } from "./presets.ts";
 
 export { AppError };
@@ -21,7 +21,7 @@ export type Tool = {
   run: (args: any, c: Context) => Promise<Content[]>;
 };
 
-export const INSTRUCTIONS = `Agine makes low-poly 3D game models on this computer: people, animals, weapons, shields and whatever else list_presets names. Use it when a game or animation needs such a model, a change to one, or its files for an engine.
+export const INSTRUCTIONS = `Agine makes low-poly 3D game models on this computer: people, animals, weapons, shields, held items, buildings, nature, vehicles and props, all listed by list_presets. Use it when a game or animation needs such a model, a change to one, or its files for an engine.
 
 Usual way: find_models first, since a fitting model may exist already. If not: list_presets, create_model, wait_for_job until it is done, look at the picture, then export_model and copy the files from the folder it returns into the project.
 
@@ -44,7 +44,7 @@ const option = (k: string): Schema => {
   if (k === "colors") return { type: "array", items: { type: "string" }, description: `${only}Up to 3 main colors, by their names in the preset's palette.` };
   if (k === "motion") return { ...motion, description: `${only}${motion.description}` };
   if (words[k]) return { type: "string", enum: words[k], description: `${only}${k === "weapon" ? "What it holds, or for a weapon its type; decides the attack." : ""}`.trim() };
-  return { ...(k === "shield" || k === "held" ? { type: "boolean" as const } : {}), description: `${only}${k === "held" ? "Whether a character can hold it." : k === "shield" ? "Whether it carries a shield." : ""}`.trim() };
+  return { ...(k === "shield" || k === "held" || k === "moves" ? { type: "boolean" as const } : {}), description: `${only}${k === "held" ? "Whether a character can hold it." : k === "shield" ? "Whether it carries a shield." : k === "moves" ? "Whether it has moving parts, such as a door or sails." : ""}`.trim() };
 };
 const options = obj(Object.fromEntries([...new Set(KINDS.flatMap((k) => [...OPTIONS_FOR[k]!]))].map((k) => [k, option(k)])), [], "Fixed choices. Leave out what does not matter, and it is chosen to fit the description.");
 const triangles: Schema = { type: "integer", minimum: Math.min(...KINDS.map((k) => range(k)[0])), maximum: Math.max(...KINDS.map((k) => range(k)[1])), description: `About how many triangles. Normally the preset's own number. Allowed: ${KINDS.map((k) => `${k} ${range(k).join(" to ")}`).join(", ")}.` };
@@ -82,9 +82,11 @@ function pick(m: Model, n = m.current) {
   return v;
 }
 
+/** As the library's page lists it. */
+const listed = (m: Model) => kindOf(m.body, m.versions.find((v) => v.n === m.current)?.held);
 const brief = (m: Model) => {
   const v = pick(m);
-  return { id: m.id, name: m.name, kind: m.body, ...(m.weapon ? { weapon: m.weapon } : {}), preset: m.preset, tags: m.tags, description: clip(m.description, 160), triangles: v.triangles, version: v.n, ...(v.status === "draft" ? { draft: true } : {}) };
+  return { id: m.id, name: m.name, kind: listed(m), ...(m.weapon ? { weapon: m.weapon } : {}), preset: m.preset, tags: m.tags, description: clip(m.description, 160), triangles: v.triangles, version: v.n, ...(v.status === "draft" ? { draft: true } : {}) };
 };
 const versionOf = (m: Model, v: Version) => ({ version: v.n, status: v.status, current: v.n === m.current, ...(v.request ? { request: clip(v.request) } : {}), triangles: v.triangles, ...(v.problems.length ? { problems: v.problems.map((p) => clip(p)) } : {}) });
 const jobOf = (j: Job) => ({ job: j.id, does: j.kind, status: j.status, ...(j.step ? { step: clip(j.step, 160) } : {}), ...(j.modelId ? { model: j.modelId } : {}), preset: j.preset, text: clip(j.request ?? j.description, 160), builds: j.rounds.length, created: j.created, ...(j.message ? { message: clip(j.message) } : {}) });
@@ -129,7 +131,7 @@ async function outcome(id: string, c: Context, r?: Job): Promise<Content[] | und
     if (!v) continue;
     const kept = v.n === m.current ? v.status === "draft" ? "It is a draft and the current one. A later change becomes the current one instead, and this version stays." : "It is saved and the current one."
       : `It is a draft and version ${m.current} is still the current one. Look at it, then call save_version to make it current, or name this version when you export.`;
-    return [...say(`Done${v.problems.length ? ", but some checks failed; see problems" : ""}. ${kept}`, { model: m.id, name: m.name, kind: v.body, ...versionOf(m, v), ...(r?.note ? { note: clip(r.note) } : {}) }), ...await picture(`/files/models/${enc(m.id)}/${v.n}/still.png`, c)];
+    return [...say(`Done${v.problems.length ? ", but some checks failed; see problems" : ""}. ${kept}`, { model: m.id, name: m.name, kind: kindOf(v.body, v.held), ...versionOf(m, v), ...(r?.note ? { note: clip(r.note) } : {}) }), ...await picture(`/files/models/${enc(m.id)}/${v.n}/still.png`, c)];
   }
   const p = r?.kind.startsWith("preset") ? s.presets.find((p) => p.slug === r.preset) : undefined;
   if (p?.draft) return [
@@ -183,8 +185,8 @@ export const TOOLS: Tool[] = [
     }),
     async run({ query = "", kind, weapon, preset, limit = 20 }, c) {
       const plain = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " "), asked = plain(query).split(" ").filter(Boolean);
-      const fits = (await state(c)).models.filter((m) => (!kind || m.body === kind) && (!weapon || m.weapon === weapon) && (!preset || m.preset === preset));
-      const scored = fits.map((m) => { const all = plain([m.name, m.description, ...m.tags, m.body, m.weapon].join(" ")); return { m, hits: asked.filter((w) => all.includes(w)).length }; });
+      const fits = (await state(c)).models.filter((m) => (!kind || listed(m) === kind) && (!weapon || m.weapon === weapon) && (!preset || m.preset === preset));
+      const scored = fits.map((m) => { const all = plain([m.name, m.description, ...m.tags, listed(m), m.weapon].join(" ")); return { m, hits: asked.filter((w) => all.includes(w)).length }; });
       const full = scored.filter((x) => x.hits === asked.length), some = full.length ? full : scored.filter((x) => x.hits).sort((a, b) => b.hits - a.hits), shown = some.slice(0, limit);
       if (!shown.length) return say(`No model fits. ${fits.length && asked.length ? `Without the words there are ${fits.length}.` : "Try fewer filters, or make one with create_model."}`);
       return say(`${full.length ? `${full.length} found` : "None has every word. These have some of them"}${shown.length < some.length ? `, the first ${shown.length} are shown` : ""}.${fits.length > some.length ? ` Other words may find more: ${fits.length} fit without them.` : ""}`, shown.map((x) => brief(x.m)));
@@ -199,7 +201,7 @@ export const TOOLS: Tool[] = [
       let colors: unknown;
       try { colors = await shownColors(m, v, c); } catch (e) { if (c.signal.aborted) throw e; colors = `could not be read: ${(e as Error).message}`; }
       const about = {
-        ...brief(m), kind: v.body, weapon: v.weapon || undefined, triangles: v.triangles, version: v.n, draft: v.status === "draft" || undefined, description: clip(m.description, 1000), height: `${v.height} m`, ...(v.speeds ? { speeds_m_per_s: v.speeds } : {}), ...(v.held !== undefined ? { can_be_held: v.held } : {}),
+        ...brief(m), kind: kindOf(v.body, v.held), weapon: v.weapon || undefined, triangles: v.triangles, version: v.n, draft: v.status === "draft" || undefined, description: clip(m.description, 1000), height: `${v.height} m`, ...(v.speeds ? { speeds_m_per_s: v.speeds } : {}), ...(v.held !== undefined ? { can_be_held: v.held } : {}),
         ...(v.note ? { note: clip(v.note) } : {}), colors, versions: m.versions.map((v) => versionOf(m, v)), page: `${address()}/#/model/${m.id}`,
       };
       return [...say(`Version ${v.n} of ${m.versions.length === 1 ? "1" : `${m.versions.length} versions`}${v.n === m.current ? ", the current one" : `; the current one is ${m.current}`}.`, about), ...(show === "none" ? [] : await picture(`/files/models/${enc(m.id)}/${v.n}/${PICTURES[show]}`, c))];
@@ -214,7 +216,7 @@ export const TOOLS: Tool[] = [
       return say(s.problems.length ? `Nothing new can be made until the user fixes this: ${s.problems.join(" ")}` : "Use a preset's id for create_model. Models of one game should share a preset.", {
         presets: s.presets.map((p) => p.approved ? {
           id: p.slug, name: p.name, ...(p.approved.description ? { description: clip(p.approved.description) } : {}), rules: p.approved.rules.map((r) => clip(r)), palette: p.approved.palette,
-          kinds: KINDS.filter((k) => isItemKind(k) || p.approved!.bodies.includes(k)), usual_triangles: { characters: p.approved.budget, items: p.approved.itemBudget }, ...(p.draft ? { note: "A changed draft waits for the owner's approval." } : {}),
+          kinds: KINDS.filter((k) => isItemKind(k) || p.approved!.bodies.includes(k)), usual_triangles: { characters: p.approved.budget, items: p.approved.itemBudget, ...Object.fromEntries(KINDS.filter(isWorldKind).map((k) => [k, usualTriangles(k, p.approved!)])) }, ...(p.draft ? { note: "A changed draft waits for the owner's approval." } : {}),
         } : { id: p.slug, name: p.name, note: "Not usable yet: the owner must approve it on Agine's page." }),
         kinds: Object.fromEntries(KINDS.map((k) => [k, { triangles: range(k).join(" to "), options: Object.fromEntries(OPTIONS_FOR[k]!.map((o) => [o, words[o] ?? (o === "colors" ? "up to 3 palette names" : o === "motion" ? `stride, bounce, lean: ${MOTION.join(" to ")}` : "true or false")])) }])),
       });
@@ -224,7 +226,7 @@ export const TOOLS: Tool[] = [
     name: "create_model", title: "Make a new model", annotations: makes,
     description: `Starts making a new 3D model from a description, in a preset's style. ${PLAN} Takes 2 to 10 minutes: it returns a job id at once, then use wait_for_job. One call makes one model. Weapons, shields and items can be made on their own and given to a character with equip_gear.`,
     inputSchema: obj({
-      preset: text("The preset's id, from list_presets.", 60), kind: { type: "string", enum: KINDS, description: "What to make. list_presets tells which kinds a preset can make. Things that are held are a weapon, shield or item." },
+      preset: text("The preset's id, from list_presets.", 60), kind: { type: "string", enum: KINDS, description: "What to make. list_presets tells which kinds a preset can make. Things that are held are a weapon, shield or item; what stands on the floor is a prop." },
       description: text("What it looks like: shape, clothes, what it holds, mood. Only the model itself, no scene. Example: a round old innkeeper with a white mustache, apron and wooden club."),
       triangles, options, images, variation: { type: "integer", minimum: 1, maximum: 99, default: 1, description: "The same words twice give the same job. For another model from exactly the same words, use 2, 3 and so on." },
     }, ["preset", "kind", "description"]),

@@ -33,7 +33,7 @@ export function describeColors(from: Colors | undefined, to: Colors) {
 }
 
 type Gltf = {
-  nodes: { name?: string; mesh?: number }[]; meshes: { primitives: { attributes: Record<string, number>; indices: number }[] }[];
+  nodes: { name?: string; mesh?: number; children?: number[] }[]; meshes: { primitives: { attributes: Record<string, number>; indices: number }[] }[];
   accessors: { bufferView: number; byteOffset?: number; componentType: number; count: number }[]; bufferViews: { byteOffset?: number; byteStride?: number }[];
 };
 /** Reads from the model file which colors each object shows. A face points at a column of the palette image; see blender/recolor.py. */
@@ -44,8 +44,10 @@ export function usedColors(glb: Buffer, palette: Record<string, string>): Used[]
   return PARTS.flatMap((part) => {
     const node = g.nodes.find((n) => n.name === part && n.mesh !== undefined);
     if (!node) return [];
+    // the doors and wheels of something in the world hang on it and have its colors
+    const all = [node, ...(part === "item" ? node.children ?? [] : []).map((i) => g.nodes[i]!).filter((n) => n.mesh !== undefined)];
     const area = new Map<string, number>();
-    for (const p of g.meshes[node.mesh!]!.primitives) {
+    for (const p of all.flatMap((n) => g.meshes[n.mesh!]!.primitives)) {
       const index = at(p.indices), uv = at(p.attributes.TEXCOORD_0!), pos = at(p.attributes.POSITION!), size = index.componentType === 5125 ? 4 : 2;
       const vertex = (i: number) => size === 4 ? bin.readUInt32LE(index.from + i * 4) : bin.readUInt16LE(index.from + i * 2);
       const point = (i: number) => [0, 4, 8].map((o) => bin.readFloatLE(pos.from + i * (pos.stride ?? 12) + o)) as [number, number, number];

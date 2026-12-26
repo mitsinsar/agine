@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Model, Version } from "../src/library.ts";
-import { clampTriangles } from "../src/options.ts";
+import { clampTriangles, kindOf } from "../src/options.ts";
 import { Painter, usePainting } from "./colors.tsx";
 import { refreshNow, send, type Job, type State } from "./api.ts";
 import { Confirm, count as number, Facet, Icon, Images, jobLive, jobModel, JobStatus, jobPicture, nameSize, plainImages, Select, useAction } from "./parts.tsx";
@@ -9,7 +9,7 @@ import { describeOptions } from "./options.tsx";
 import { Stage } from "./stage.tsx";
 import { Count, Slider } from "./triangles.tsx";
 import type { Held, Slot } from "./viewer.ts";
-import { KIND_NAMES, minutes, say, WEAPONS } from "./words.ts";
+import { CHANGES, KIND_NAMES, minutes, say, WEAPONS } from "./words.ts";
 
 export function ModelPage({ state, id }: { state: State; id: string }) {
   const model = state.models.find((m) => m.id === id), making = state.jobs.find((j) => j.id === id), seen = useRef(false);
@@ -85,7 +85,11 @@ function Finished({ state, model }: { state: State; model: Model }) {
             <div className="tall"><dt>Description</dt><dd>{model.description || "From images"}</dd></div>
             {v.note && <div className="tall"><dt>Claude's note</dt><dd>{v.note}</dd></div>}
             {v.options && <div className="tall"><dt>Options</dt><dd>{describeOptions(v.options)}</dd></div>}
+            {v.size && <div><dt>{v.body === "vehicle" ? "Length" : "Depth"}</dt><dd>{v.size[1].toFixed(2)} m</dd></div>}
+            {v.size && <div><dt>Width</dt><dd>{v.size[0].toFixed(2)} m</dd></div>}
             <div><dt>{v.body === "weapon" ? "Length" : "Height"}</dt><dd>{v.height.toFixed(2)} m</dd></div>
+            {v.moving && v.moving.length > 0 && <div className="tall"><dt>Moving parts</dt><dd>{v.moving.map((p) => p.name.replaceAll("_", " ")).join(", ")}</dd></div>}
+            {v.drive && <div><dt>Speed of the wheels</dt><dd>{v.drive.toFixed(1)} m/s</dd></div>}
             {v.speeds && <><div><dt>Walking speed</dt><dd>{v.speeds.walk.toFixed(1)} m/s</dd></div><div><dt>Running speed</dt><dd>{v.speeds.run.toFixed(1)} m/s</dd></div></>}
             <div><dt>Made</dt><dd>{v.rounds} {v.rounds === 1 ? "build" : "builds"} in {minutes(v.seconds)}</dd></div>
             <div><dt>Date</dt><dd>{new Date(v.created).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</dd></div>
@@ -134,7 +138,7 @@ function Title({ model, v, preset }: { model: Model; v: Version; preset: string 
       <h1 className="name" style={nameSize(model.name)}>{model.name}</h1>
       <p className="count-line big"><Facet />{number(v.triangles)} triangles</p>
       {v.target && <p>{number(v.target)} chosen</p>}
-      <p>{say(KIND_NAMES, v.body)} in the {preset} style{v.weapon && `, ${say(WEAPONS, v.weapon).toLowerCase()}`}{v.body === "item" && (v.held ? ", held in the hand" : ", stands on the floor")}{v.weaponNote && `. ${v.weaponNote}`}</p>
+      <p>{say(KIND_NAMES, kindOf(v.body, v.held))} in the {preset} style{v.weapon && `, ${say(WEAPONS, v.weapon).toLowerCase()}`}{v.body === "item" && v.held && ", held in the hand"}{v.weaponNote && `. ${v.weaponNote}`}</p>
       {model.tags.length > 0 && <p>{model.tags.join(", ")}</p>}
       <button className="glass" onClick={() => { setName(model.name); setTags(model.tags.join(", ")); setEditing(true); }}>Edit name and tags</button>
     </>
@@ -156,7 +160,7 @@ function Change({ model, v }: { model: Model; v: Version }) {
   return (
     <form onSubmit={(e) => { e.preventDefault(); void ask(); }}>
       <div className="ask">
-        <textarea rows={2} aria-label="What to change" value={request} placeholder={v.body === "humanoid" ? "Longer beard, smaller hammer" : v.body === "quadruped" ? "Bushier tail, darker back" : "Thicker, with a second gem"} onChange={(e) => setRequest(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void ask(); }} />
+        <textarea rows={2} aria-label="What to change" value={request} placeholder={say(CHANGES, kindOf(v.body, v.held))} onChange={(e) => setRequest(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void ask(); }} />
         <div className="row"><Images quiet label="Images" images={images} onChange={setImages} />
           <button type="button" className="choose" aria-expanded={counting} onClick={() => setCounting(!counting)}><Icon name="triangle" />Triangles{triangles !== undefined && <span className="news">{number(triangles)}</span>}</button>
           <button className="go" disabled={busy || (!request.trim() && !images.length && (!triangles || triangles === v.target))}>Ask</button></div>

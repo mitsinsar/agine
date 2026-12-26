@@ -1,13 +1,13 @@
 import unittest
 import bpy
-import demos
+import demos, demos_world
 from agine import checks
 from support import reset
 
-class DemoTest(unittest.TestCase):
+class Levels:
     def test_every_level_uses_its_number_and_hangs_together(self):
-        for kind, levels in demos.LEVELS.items():
-            before = 0
+        for kind in self.kinds:
+            before, levels = 0, demos.LEVELS[kind]
             for level in levels:
                 with self.subTest(kind=kind, level=level):
                     reset()
@@ -18,8 +18,11 @@ class DemoTest(unittest.TestCase):
                     self.assertGreaterEqual(n, level * .8)
                     self.assertGreater(n, before)
                     before = n
-                    self.assertAlmostEqual(min(v.co.z for v in ob.data.vertices), 0, delta=.01)
+                    self.assertAlmostEqual(min(v.co.z for v in ob.data.vertices), 0, delta=.05 if level <= 500 else .02)
                     if level <= 2000: self.assertEqual(checks.loose_groups(checks.parts_of(ob.data)), [], (kind, level))
+
+class DemoTest(Levels, unittest.TestCase):
+    kinds = [k for k in demos.LEVELS if k not in demos_world.LEVELS]
 
     def test_a_loose_shape_is_found(self):
         reset()

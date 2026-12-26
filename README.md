@@ -1,10 +1,11 @@
 # Agine
 
-Makes low-poly game characters, weapons and items from a description or pictures, with Claude Code and Blender, on your own Mac. Characters can walk, run and attack. Everything exports to Unity, Godot, Unreal or plain GLB.
+Makes low-poly characters, weapons, items, buildings, nature, vehicles and props for games from a description or pictures, with Claude Code and Blender, on your own Mac. Characters can walk, run and attack, wheels turn and doors open. Everything exports to Unity, Godot, Unreal or plain GLB.
 
 - **Triangles:** choose the number with a slider, and see a demo model with about that many before you create anything.
 - **Options:** height, build, age, colors, attack and movement for a model; head size, shapes, exact colors and movement for a preset. Leave any of them to Claude.
-- **Weapons, shields and items:** made on their own, each with a grip or a floor to stand on. A character from the same preset can try them on and hold them.
+- **Weapons, shields and items:** made on their own, each with a grip. A character from the same preset can try them on and hold them.
+- **Buildings, nature, vehicles and props:** at real size, standing on the floor. Wheels, doors, lids, propellers and treetops are parts of their own that turn about the right place, with a clip for each.
 - **Colors:** paint a finished model in other colors, body, weapon and shield apart, and see it at once. Saving makes a new version without Claude.
 - **Library:** search and filter everything you made, play its animations, ask for changes, keep every version.
 - **Presets:** describe a game's style once, approve its two sample characters, and every new character follows it. XYZ is built in.

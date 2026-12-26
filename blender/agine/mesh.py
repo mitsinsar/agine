@@ -1,5 +1,6 @@
 """Low-poly shapes. Every point gets explicit bone weights, so nothing is auto-weighted."""
-import math, random
+import math, random, re
+from contextlib import contextmanager
 import bmesh, bpy
 from mathutils import Matrix, Vector
 from .palette import BASE
@@ -7,16 +8,43 @@ from .palette import BASE
 def T(x=0, y=0, z=0): return Matrix.Translation((x, y, z))
 def R(degrees, axis): return Matrix.Rotation(math.radians(degrees), 4, axis)
 
+# how a part can move: the axis it turns about unless another is given, how far in degrees, and the smallest and largest that can be asked for
+MOVES = {"roll": ("X", 360, None), "spin": ("Y", 360, None), "open": ("Z", 100, (20, 170)), "sway": ("Y", 3, (.5, 12)), "aim": ("Z", 40, (10, 180))}
+
 class Model:
     def __init__(self, palette, tag=""):
         self.palette, self.tag = palette, tag                   # tag: keeps the materials of two palettes in one file apart
         self.points, self.weights, self.faces = [], [], []      # faces: (indices, color, part)
         self.parts = 0
+        self.moving, self._pivot = {}, None                     # parts with an object of their own, see part()
+
+    @contextmanager
+    def part(self, name, at, move, axis=None, angle=None):
+        """Only for buildings, nature, vehicles and props. Shapes drawn inside `with m.part(...)` turn together about the pivot `at`, which is (0, 0, 0) for them.
+        move: "roll" (a wheel), "spin" (a propeller), "open" (a door or lid), "sway" (a crown or flag) or "aim" (a turret)."""
+        if self._pivot: raise ValueError(f'the part "{name}" is inside another part. Parts cannot hold parts')
+        if not re.fullmatch("[a-z][a-z0-9_]{0,30}", str(name)): raise ValueError(f'the part name "{name}" may only have lowercase letters, digits and _')
+        if name in self.moving: raise ValueError(f'there are two parts called "{name}"')
+        if name in ("item", "body", "weapon", "shield", "rig", "root"): raise ValueError(f'a part cannot be called "{name}"')
+        if move not in MOVES: raise ValueError(f'"{move}" is no move. Choose from: {", ".join(MOVES)}')
+        usual, far, limits = MOVES[move]
+        axis = axis or usual
+        if axis not in ("X", "Y", "Z"): raise ValueError('axis must be "X", "Y" or "Z"')
+        if move == "roll" and axis != "X": raise ValueError("a wheel turns about X, because vehicles face -Y")
+        if angle is not None and not limits: raise ValueError(f'"{move}" goes all the way round, so leave out angle')
+        if angle is not None and not limits[0] <= abs(angle) <= limits[1]: raise ValueError(f'the angle of "{move}" must be from {limits[0]} to {limits[1]} degrees, or minus that for the other way')
+        x, y, z = (float(v) for v in at)
+        first, self._pivot = self.parts, T(x, y, z)
+        try: yield
+        finally: self._pivot = None
+        if self.parts == first: raise ValueError(f'the part "{name}" has no shapes')
+        self.moving[name] = {"name": name, "move": move, "axis": axis, "angle": far if angle is None else angle, "at": (x, y, z), "shapes": (first, self.parts)}
 
     def _add(self, pts, weights, faces, color, M=None):
         colors = color if isinstance(color, list) else [color] * len(faces)
         for c in set(colors): self.palette.check(c)
         if any(not w for w in weights): raise ValueError("a shape needs a bone or weights")
+        if self._pivot: M = self._pivot @ M if M else self._pivot
         o = len(self.points)
         self.points += [(M @ Vector(p)) if M else Vector(p) for p in pts]
         self.weights += [{w: 1.0} if isinstance(w, str) else dict(w) for w in weights]
@@ -119,13 +147,14 @@ class Model:
                 me.materials.append(mat)
         zs = [p.z for p in self.points]
         low, height = min(zs), max(max(zs) - min(zs), 1e-6)
+        level = {n: p["at"][2] for p in self.moving.values() if p["move"] in ("roll", "spin") for n in range(*p["shapes"])}     # what turns all the way round has no darker underside
         rng = random.Random(7)
         uv = me.uv_layers.new(name="palette").uv
         part = me.attributes.new("part", "INT", "FACE").data
         for poly, (idx, color, p) in zip(me.polygons, self.faces):
             poly.material_index = slots[color in self.palette.metals]
             part[poly.index].value = p
-            h = (sum(self.points[i].z for i in idx) / len(idx) - low) / height
+            h = min(1, max(0, (level.get(p, sum(self.points[i].z for i in idx) / len(idx)) - low) / height))
             at = self.palette.uv(color, round(BASE - 2.2 * (1 - h) ** 2 + rng.uniform(-.7, .7)))
             for loop in poly.loop_indices: uv[loop].vector = at
         bm = bmesh.new()

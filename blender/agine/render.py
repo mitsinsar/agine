@@ -36,6 +36,7 @@ def setup(scene):
 
 def _pose(scene, rig, clip, frame):
     if not rig: return                                                  # an item on its own does not move
+    if callable(rig): return rig(clip, frame)                           # a car or a house poses itself
     for t in rig.animation_data.nla_tracks: t.mute = t.name != clip
     scene.frame_set(frame)
 

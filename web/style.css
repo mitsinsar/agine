@@ -93,6 +93,7 @@ main > * { min-width: 0; }
 .search .icon { position: absolute; left: 16px; top: 15px; color: var(--mute); }
 .search input:not([type=checkbox]) { padding-left: 44px; }
 .filters { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px 24px; margin-bottom: 32px; }
+.sorts { display: grid; gap: 10px; }
 .picks { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
 .picks .select { width: 172px; }
 .row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
@@ -254,12 +255,16 @@ dl div:not(.tall) dd { text-align: right; }
 .form > * { flex: none; }
 .form h1 { margin: 4px 0; }
 .form textarea { min-height: 96px; }
-.kinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(60px, 1fr)); gap: 8px; }
-.kinds legend { grid-column: 1 / -1; }
+/* who lives there and what they hold side by side, the world below them. Tiles in the first row are equally wide */
+.kinds { display: grid; grid-template-columns: 2fr 3fr; gap: 14px 16px; }
+.kinds > div { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 6px 8px; align-content: start; }
+.kinds > .world, .kinds > .hint { grid-column: 1 / -1; }
+.kinds > .hint { margin-top: -4px; }
+.kinds .group { grid-column: 1 / -1; color: var(--mute); font-size: 14px; }
 .kinds label { position: relative; }
 .kinds input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.kinds span { display: grid; grid-template-rows: 1fr auto; justify-items: center; gap: 6px; height: 120px; padding: 10px 6px 8px; border-radius: 12px; background: var(--raised); color: var(--soft); font-weight: 500; transition: background-color .12s var(--ease); }
-.kinds img { max-width: 100%; height: 76px; object-fit: contain; }
+.kinds label > span { display: grid; grid-template-rows: 1fr auto; justify-items: center; gap: 4px; height: 100px; padding: 9px 4px 6px; border-radius: 12px; background: var(--raised); color: var(--soft); font-weight: 500; transition: background-color .12s var(--ease); }
+.kinds img { max-width: 100%; height: 60px; object-fit: contain; }
 .kinds input:hover + span { background: var(--hover); }
 .kinds :checked + span { background: var(--solid); color: var(--on-solid); }
 .kinds :focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -434,9 +439,10 @@ dialog::backdrop { background: #0008; }
   .form .act { order: 3; margin: 0 calc(-1 * var(--edge)); background: var(--panel); justify-content: center; }
   .act .main { width: 100%; }
   .act .hint { text-align: center; }
-  .kinds { gap: 6px; }
-  .kinds span { height: 94px; padding: 8px 2px 6px; font-size: 13px; }
-  .kinds img { height: 56px; }
+  .kinds { gap: 12px; }
+  .kinds > div { gap: 6px; }
+  .kinds label > span { height: 86px; padding: 7px 2px 5px; font-size: 13px; }
+  .kinds img { height: 50px; }
   .extreme, .demo .top p { display: none; }
   .demo .top { inset: 18px 18px auto; }
   .demo .top .number { font-size: 40px; gap: 8px; }

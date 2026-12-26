@@ -4,11 +4,12 @@ import { basename, join } from "node:path";
 import { buildAndInspect, scriptName, type BuildError, type Report } from "./blender.ts";
 import { ClaudeError, runClaude } from "./claude.ts";
 import type { Colors } from "./colors.ts";
-import { DEFAULT_ITEM_TRIANGLES, isItemKind, type Motion, type Options, type PresetOptions } from "./options.ts";
+import { isItemKind, isWorldKind, usualTriangles, type Motion, type Options, type PresetOptions } from "./options.ts";
 import { Live, type OnLive } from "./live.ts";
 import { KIT, ROOT } from "./paths.ts";
 import { nextPhase, type Phase } from "./phases.ts";
 import { buildPreset, joinGuide, PRESET_SOURCES, presetSources, type Sources } from "./preset-build.ts";
+import { guideOf, thingOf, worldProblems } from "./world.ts";
 import { changePrompt, errorPrompt, firstPrompt, insistPrompt, pickUpPrompt, presetChangePrompt, presetPickUpPrompt, presetPrompt, presetReviewPrompt, reviewPrompt, unchangedPrompt } from "./prompts.ts";
 
 export type Round = { n: number; seconds: number; failed: { id: string; detail: string }[]; /** Not what was asked for, but no reason to fail. */ notes?: string[]; error?: BuildError };
@@ -105,7 +106,7 @@ async function runQuick(start: JobState, o: JobContext, build: Tools["build"]): 
   const painting = job.kind === "colors", item = isItemKind(job.body);
   o.onStep?.(painting ? "painting" : "building");
   try {
-    const r = await build({ jobDir: dir, outDir: join(dir, "rounds/1"), presetDir: tunePreset(o.presetDir, join(dir, "preset"), job.triangles, job.options?.motion, item ? itemBudget(o.presetDir) : job.limit), ...(item ? { item } : {}), ...(painting ? { finished: true, colors: job.colors ?? {} } : job.colors ? { colors: job.colors } : {}), ...(o.signal ? { signal: o.signal } : {}) });
+    const r = await build({ jobDir: dir, outDir: join(dir, "rounds/1"), presetDir: tunePreset(o.presetDir, join(dir, "preset"), job.triangles, job.options?.motion, item ? itemBudget(o.presetDir, job.body) : job.limit), ...(item ? { item } : {}), ...(painting ? { finished: true, colors: job.colors ?? {} } : job.colors ? { colors: job.colors } : {}), ...(o.signal ? { signal: o.signal } : {}) });
     if (r.ok) {
       const failed = r.report.checks.filter((c) => !c.ok && !c.warn_only).map(({ id, detail }) => ({ id, detail })), round: Round = { n: 1, seconds: Math.round((Date.now() - began) / 1000), failed };
       Object.assign(job, { rounds: [round], bestRound: 1, status: failed.length ? "done_with_problems" : "done" });
@@ -172,9 +173,9 @@ export async function continueJob(start: JobState, o: JobContext, overrides: Par
   const own = jobDir(o.home, job.id), dir = jobDir(o.home, job.workJob), item = isItemKind(job.body), script = join(dir, scriptName(item)), cannot = join(dir, "cannot.txt");
   if (!isPreset(job)) job.bodies = bodiesOf(o.presetDir);
   const forPreset = isPreset(job), changing = job.kind === "change" || job.kind === "preset_change";
-  if (forPreset) preparePreset(dir, o.presetDir); else if (item) prepareItem(dir, o.presetDir, job.triangles); else prepare(dir, o.presetDir, job.triangles ?? job.limit);
+  if (forPreset) preparePreset(dir, o.presetDir); else if (item) prepareItem(dir, o.presetDir, job.triangles, job.body); else prepare(dir, o.presetDir, job.triangles ?? job.limit);
   /** Made anew for every build: Claude can write in this folder, and must not change what its work is checked by. */
-  const tuned = () => tunePreset(o.presetDir, join(dir, "preset"), job.triangles, job.options?.motion, item ? itemBudget(o.presetDir) : job.limit);
+  const tuned = () => tunePreset(o.presetDir, join(dir, "preset"), job.triangles, job.options?.motion, item ? itemBudget(o.presetDir, job.body) : job.limit);
   rmSync(cannot, { force: true });
   if (changing && from === "queued") {
     if (forPreset) for (const [f, text] of Object.entries(JSON.parse(readFileSync(join(own, "base.json"), "utf8")) as Sources)) writeFileSync(join(dir, f), text);
@@ -308,7 +309,7 @@ function settle(job: JobState, message?: string) {
   const round = job.rounds.find((r) => r.n === job.bestRound);
   job.status = !round ? "failed" : passed(round) ? "done" : "done_with_problems";
   if (message) job.message = message;
-  else if (!round) job.message = job.rounds.length || job.request === undefined ? `No version of the ${isPreset(job) ? "style" : isItemKind(job.body) ? job.body : "character"} could be built.` : `Nothing was changed. ${job.note ?? ""}`.trim();
+  else if (!round) job.message = job.rounds.length || job.request === undefined ? `No version of the ${isPreset(job) ? "style" : thingOf(job.body)} could be built.` : `Nothing was changed. ${job.note ?? ""}`.trim();
 }
 
 export function describe(r: Round) {
@@ -328,6 +329,7 @@ export function wishProblems(o: Options | undefined, r: Report, body?: string): 
     ...(r.meta.body !== body ? [{ id: "kind", detail: `the user wants "kind": "${body}", but it is "${r.meta.body}"` }] : []),
     ...(o?.weapon && r.meta.weapon_type !== o.weapon ? [{ id: "weapon", detail: `the user chose weapon_type "${o.weapon}", but it is "${r.meta.weapon_type}"` }] : []),
     ...(o?.held !== undefined && r.meta.held !== o.held ? [{ id: "held", detail: `the user chose "held": ${o.held ? "True" : "False"}` }] : []),
+    ...(isWorldKind(body) ? worldProblems(o, r) : []),
   ];
   if (!o || r.meta?.body === "quadruped") return [];
   const has = r.meta?.gear?.includes("shield") ?? false;
@@ -358,15 +360,19 @@ function prepare(dir: string, presetDir: string, triangles?: number) {
   for (const f of ["mesh.py", "palette.py", "rig.py"]) cpSync(join(KIT, "agine", f), join(reference, "agine", f));
 }
 
-const itemBudget = (presetDir: string): number => JSON.parse(readFileSync(join(presetDir, "preset.json"), "utf8")).item_triangle_budget ?? DEFAULT_ITEM_TRIANGLES;
+function itemBudget(presetDir: string, body?: string) {
+  const p = JSON.parse(readFileSync(join(presetDir, "preset.json"), "utf8"));
+  return usualTriangles(body ?? "item", { budget: p.triangle_budget, itemBudget: p.item_triangle_budget });
+}
 
-/** The same for a weapon, shield or item. Its guide is always the app's newest, with the preset's style and colors in it. */
-function prepareItem(dir: string, presetDir: string, triangles?: number) {
+/** The same for everything made from item.py. Its guide is always the app's newest, with the preset's style and colors in it. */
+function prepareItem(dir: string, presetDir: string, triangles?: number, body?: string) {
   const reference = join(dir, "reference"), p = JSON.parse(readFileSync(join(presetDir, "preset.json"), "utf8"));
   mkdirSync(join(reference, "agine"), { recursive: true });
-  const guide = joinGuide(p.name, { ...p, triangle_budget: triangles ?? itemBudget(presetDir) }, readFileSync(join(presetDir, "STYLE.md"), "utf8"), "ITEM.md");
+  const { base, example, more } = guideOf(body);
+  const guide = joinGuide(p.name, { ...p, triangle_budget: triangles ?? itemBudget(presetDir, body) }, readFileSync(join(presetDir, "STYLE.md"), "utf8"), base, more);
   writeFileSync(join(reference, "ITEM.md"), guide);
-  cpSync(join(ROOT, "presets/base/item.py"), join(reference, "item.py"));
+  cpSync(join(ROOT, "presets/base", example), join(reference, "item.py"));
   for (const f of ["mesh.py", "palette.py"]) cpSync(join(KIT, "agine", f), join(reference, "agine", f));
 }
 

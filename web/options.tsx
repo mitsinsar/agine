@@ -51,13 +51,13 @@ export function PaletteStrip({ palette }: { palette: Record<string, string> }) {
 const words = (k: keyof typeof WORDS): Choices => WORDS[k].map((w) => [w, say(OPTION_WORDS, w)] as const);
 const yesNo = (value: boolean | undefined) => value === undefined ? undefined : value ? "yes" : "no";
 
-/** Everything that can be set for one kind of model. An empty choice is Claude's. */
+/** Everything that can be set for one kind of model. Whether an item is held is not asked any more: what stands on the floor is a prop. An empty choice is Claude's. */
 export function ModelOptions({ body, options, palette, motion, onChange }: { body?: string; options: Options; palette: Record<string, string>; motion?: Partial<Motion>; onChange: (options: Options) => void }) {
-  const can = OPTIONS_FOR[body ?? "humanoid"] ?? [], set = <K extends keyof Options>(k: K, v: Options[K] | undefined) => { const { [k]: _, ...rest } = options; onChange(v === undefined ? rest : { ...rest, [k]: v }); };
+  const can = (OPTIONS_FOR[body ?? "humanoid"] ?? []).filter((k): boolean => k !== "held"), set = <K extends keyof Options>(k: K, v: Options[K] | undefined) => { const { [k]: _, ...rest } = options; onChange(v === undefined ? rest : { ...rest, [k]: v }); };
   const parts: Partial<Record<keyof Options, ReactNode>> = {
     weapon: <Choice label="Weapon" value={options.weapon} choices={WORDS.weapon.filter((w) => body !== "weapon" || w !== "unarmed").map((w) => [w, WEAPON_CHIPS[w]!] as const)} onChange={(v) => set("weapon", v as Options["weapon"])} />,
     shield: <Choice label="Shield" value={yesNo(options.shield)} choices={[["yes", "Yes"], ["no", "No"]]} onChange={(v) => set("shield", v === undefined ? undefined : v === "yes")} />,
-    held: <Choice label="Use" value={yesNo(options.held)} choices={[["yes", "Held in the hand"], ["no", "On the floor"]]} onChange={(v) => set("held", v === undefined ? undefined : v === "yes")} />,
+    moves: <Choice label={say(OPTION_NAMES, "moves")} value={yesNo(options.moves)} choices={[["yes", "Yes"], ["no", "No"]]} onChange={(v) => set("moves", v === undefined ? undefined : v === "yes")} />,
     colors: <Swatches palette={palette} chosen={options.colors ?? []} most={3} onChange={(c) => set("colors", c.length ? c : undefined)} />,
     motion: <Movement value={options.motion} start={motion} onChange={(m) => set("motion", m)} />,
   };

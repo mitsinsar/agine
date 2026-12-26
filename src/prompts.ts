@@ -1,6 +1,7 @@
 import type { BuildError } from "./blender.ts";
 import type { Colors } from "./colors.ts";
-import { isItemKind, type Options, type PresetOptions } from "./options.ts";
+import { isItemKind, isWorldKind, type Options, type PresetOptions } from "./options.ts";
+import { MOTION_PICTURE, thingOf, whatOf, worldLines } from "./world.ts";
 
 type Wish = { description: string; request?: string; images: string[]; body?: string; bodies?: string[]; fromVersion?: number; triangles?: number; options?: Options; colors?: Colors; presetOptions?: PresetOptions };
 
@@ -9,7 +10,7 @@ Open these images the user added: ${images.join(", ")}. They show the look to ai
 ` : "";
 
 /** What is being made, and the file it is written in. */
-const about = (body?: string) => isItemKind(body) ? { thing: body!, file: "item.py" } : { thing: "character", file: "character.py" };
+const about = (body?: string) => ({ thing: thingOf(body), file: isItemKind(body) ? "item.py" : "character.py" });
 
 const character = (w: Wish) => w.description.trim() ? `The ${about(w.body).thing} to make, in the user's own words:
 
@@ -49,6 +50,7 @@ function options({ options: o }: Wish) {
     o.colors && `Main colors: ${o.colors.join(", ")}. Skin, metal and small accents may use others`,
     o.weapon && `Weapon: weapon_type must be "${o.weapon}"`, o.shield !== undefined && (o.shield ? "It carries a shield" : "It has no shield"),
     o.held !== undefined && (o.held ? '"held" must be True: a character can hold it' : '"held" must be False: it stands on the floor'),
+    ...worldLines(o),
     o.motion && `Movement, already set by the app, 1 is normal: ${Object.entries(o.motion).map(([k, v]) => `${WAYS[k]} ${v}`).join(", ")}`,
   ].filter(Boolean);
   return lines.length ? `
@@ -77,7 +79,7 @@ const read = (w: Wish) => w.body === "quadruped" ? "Read reference/QUADRUPED.md 
 
 const READ_ITEM = "Read reference/ITEM.md first, then reference/item.py. Look up shapes in reference/agine/mesh.py when you need them.";
 function itemPrompt(w: Wish) {
-  const what = w.body === "weapon" ? "weapon" : w.body === "shield" ? "shield" : "item, such as a potion, a tool or a piece of furniture,";
+  const what = whatOf(w.body!) ?? (w.body === "weapon" ? "weapon" : w.body === "shield" ? "shield" : "item, such as a potion, a tool or a piece of furniture,");
   return `You design one ${what} for a game by writing a Python file. ${READ_ITEM}
 
 ${character(w)}${options(w)}${pictures(w.images)}${triangles(w)}
@@ -139,16 +141,16 @@ Fix ${preset ? "the files" : file}, and look for the same mistake elsewhere.`;
 }
 
 export function reviewPrompt(round: number, problems: { id: string; detail: string }[], notes: string[] = [], body?: string) {
-  const { file } = about(body), item = isItemKind(body);
+  const { file } = about(body), item = isItemKind(body), world = isWorldKind(body);
   return `Round ${round} was built. ${problems.length ? `These checks failed and must be fixed:\n${problems.map((c) => `- ${c.id}: ${c.detail}`).join("\n")}` : "Every check passed."}${notes.length ? `\n\nThis is not a failure, but improve it if you can do so without harming the look:\n${notes.map((n) => `- ${n}`).join("\n")}` : ""}
 
 Now open both pictures and judge them honestly:
 - rounds/${round}/still.png: front, three-quarter, side and back.
-- rounds/${round}/motion.png: ${item ? "in the hand of a grey person of average size, standing, walking, running and attacking, or beside one if it stands on the floor" : "walk, run and attack, one per row"}.
+- rounds/${round}/motion.png: ${world ? MOTION_PICTURE : item ? "in the hand of a grey person of average size, standing, walking, running and attacking, or beside one if it stands on the floor" : "walk, run and attack, one per row"}.
 
 Look for:
 - Likeness: is everything in the description there, and obvious at a glance?
-- Silhouette: would you know ${item ? "what it is" : "this character"} from its outline alone? Is anything too small or too thin?${item ? "\n- Size: is it as large as it should be, next to the person?" : ""}
+- Silhouette: would you know ${item ? "what it is" : "this character"} from its outline alone? Is anything too small or too thin?${item ? "\n- Size: is it as large as it should be, next to the person?" : ""}${world ? "\n- Scale: do doors, seats, steps and handles fit that person?\n- Every side: is the back as finished as the front? Do moving parts turn around the right edge, and is there something to see behind them?" : ""}
 - Gaps, floating parts, parts poking through each other${item ? "." : ", clothing that tears away when the legs or arms move.\n- Face, hair, hands or paws that look wrong from any side."}
 
 If something is wrong, edit ${file}. If ${problems.length ? "the checks above cannot be fixed" : "it is good"}, finish without changing the file and say so in one sentence.`;

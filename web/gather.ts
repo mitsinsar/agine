@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { nearestDemo } from "../src/demos.ts";
 import type { Phase } from "../src/phases.ts";
-import { calm } from "./viewer.ts";
+import { calm, sideways } from "./viewer.ts";
 
 /** How the loose triangles behave. */
 export type Mode = "rest" | "scatter" | "gather" | "assemble" | "snap" | "whole";
@@ -15,8 +15,8 @@ const FEEL: Record<Mode, { pull: number; seen: number; floor: number }> = {
   rest: { pull: 2.2, seen: .12, floor: 0 }, scatter: { pull: .9, seen: .1, floor: 0 }, gather: { pull: 1.1, seen: .22, floor: .35 }, assemble: { pull: 2.6, seen: .16, floor: .9 }, snap: { pull: 9, seen: 1, floor: 1 }, whole: { pull: 4, seen: 1, floor: 1 },
 };
 const TONES = ["#d3d8e1", "#b5bdca", "#969fb0", "#7b8598"], ACCENT = "#f2603a", GAP = .3, FILL = 16, ROUND = 26, TURN = Math.PI * 2;
-/** The size of the figure, the share of it that the real model will have at least, and whether it is seen from the side, like an animal. */
-export type Rough = { height: number; width: number; share: number; long?: boolean };
+/** The size of the figure, the share of it that the real model will have at least, and how far it is turned when its side says more than its front. */
+export type Rough = { height: number; width: number; share: number; turn?: number };
 /** The moment shown to people who asked for less motion. */
 const STILL = { time: 7, since: FILL + ROUND * .5 };
 
@@ -131,7 +131,7 @@ export async function makeGather(kind = "humanoid") {
     mesh.geometry.dispose(); material.map?.dispose(); material.dispose();
   });
   const box = new THREE.Box3().setFromPoints(points), s = box.getSize(new THREE.Vector3());
-  return new Gather(points, { height: box.max.y, width: Math.max(alive ? 1.2 : box.max.y * .9, s.x, s.z), share: kind === "humanoid" ? 1 : alive ? .7 : .5, long: alive && s.z > s.x * 1.5 && s.z > s.y });
+  return new Gather(points, { height: box.max.y, width: Math.max(alive ? 1.2 : box.max.y * .9, s.x, s.z), share: kind === "humanoid" ? 1 : alive ? .7 : .5, turn: sideways(s, alive) });
 }
 
 /** The same chances every time, so a page that is opened again looks the same. */

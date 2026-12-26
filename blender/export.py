@@ -9,7 +9,7 @@ from mathutils import Matrix
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from agine import items, rig as people
+from agine import items, rig as people, world
 
 GEAR = ("weapon", "shield")
 CELL = 8                                # pixels per palette color, so scaling and compression cannot mix neighbors
@@ -156,6 +156,9 @@ def export(blend, out, engine):
     scene = bpy.context.scene
     meta = json.loads(scene["agine_meta"])
     if meta.get("body") in items.KINDS: return export_item(scene, meta, out, engine)
+    if meta.get("body") in world.KINDS:
+        import export_world                             # here, because it needs this file too
+        return export_world.export_world(scene, meta, out, engine)
     rig, body = scene.objects["rig"], scene.objects["body"]
     gear = {n: scene.objects[n] for n in GEAR if n in scene.objects}
     speeds = rig["speeds"].to_dict()

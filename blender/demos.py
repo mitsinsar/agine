@@ -10,13 +10,14 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from agine.mesh import Model, R, T
 from agine.palette import Palette
+import demos_world as world
 
 ROLES = {"skin": "E0A177", "hair": "6B4630", "steel": "A9B4C2", "steel_dark": "66727F", "gold": "E2AE45", "leather": "8A5230", "leather_dark": "55321F",
          "cloth": "2F5D9B", "cloth_dark": "24395E", "accent": "B63A32", "wood": "9A6A3C", "fur": "8D8A86", "fur_light": "CFC8BA", "bone": "E6DFCB", "ink": "231F26"}
 METALS = ("steel", "steel_dark", "gold")
 BIG = (500, 1000, 2000, 3500, 5000, 8000, 12000, 20000)
 SMALL = (50, 100, 200, 400, 800, 1500, 3000, 5000)
-LEVELS = {"humanoid": BIG, "quadruped": BIG, "weapon": SMALL, "shield": SMALL, "item": SMALL}
+LEVELS = {"humanoid": BIG, "quadruped": BIG, "weapon": SMALL, "shield": SMALL, "item": SMALL} | world.LEVELS
 B = "hips"                                              # demos have no skeleton, but every shape needs a name
 
 class Pen:
@@ -207,17 +208,19 @@ def item(d):
         for i in range(3): d.tube([(-.003, .046, .046), (.004, .046, .046)], "leather", sides=9, M=T(0, 0, .162 + i * .006))
     if d.has(1.5): d.ball((.016, .012, .02), "gold", T(.0, -.047, .15), 6, 4)
 
-DRAW = {"humanoid": humanoid, "quadruped": quadruped, "weapon": weapon, "shield": shield, "item": item}
+DRAW = {"humanoid": humanoid, "quadruped": quadruped, "weapon": weapon, "shield": shield, "item": item} | world.DRAW
 
 def _count(m): return sum(len(f) - 2 for f, _, _ in m.faces)
+
+def roles(kind): return ROLES | world.ROLES if kind in world.DRAW else ROLES
 
 def draw(kind, limit):
     """The most detailed drawing that stays within the limit."""
     best = None
     for ratio in (1, .9, 1.1, .8, 1.25, .7, 1.4, .6, 1.7, .5, 2.1, 2.6):           # details against roundness
-        for i in range(210):
+        for i in range(240):
             f = .3 * 1.0171 ** i
-            m = Model(Palette(ROLES, METALS))
+            m = Model(Palette(roles(kind), METALS))
             DRAW[kind](Pen(m, f, f * ratio))
             n = _count(m)
             if n <= limit and (not best or n > _count(best)): best = m
@@ -236,7 +239,7 @@ def main(out, kinds):
     os.makedirs(out, exist_ok=True)
     path = os.path.join(out, "list.json")
     found = json.load(open(path)) if os.path.exists(path) else {}
-    found["roles"] = ROLES
+    found["roles"] = ROLES | world.ROLES
     for kind in kinds:
         found[kind] = []
         for level in LEVELS[kind]:

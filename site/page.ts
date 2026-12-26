@@ -73,7 +73,7 @@ export function page({ palette: colors, rules, preset, code, knight }: Facts) {
   <div class="say">
     <h1>Describe it.<br>It walks.</h1>
     <div class="sentences">${MODELS.map((m, i) => `<p${i ? ` aria-hidden="true"` : ` class="on"`}>“${m.sentence}”</p>`).join("")}</div>
-    <p class="about">Agine makes low-poly characters, animals, weapons and items for games, on your own Mac. Characters come rigged, with idle, walk, run and attack.</p>
+    <p class="about">Agine makes low-poly characters, animals, weapons, buildings and vehicles for games, on your own Mac. Characters come rigged, with idle, walk, run and attack.</p>
     <div class="row"><a class="button main" href="#try">Try the models</a><a class="button" href="#run">Run it yourself</a></div>
   </div>
   <div class="cast needs-3d" role="group" aria-label="Figures">${MODELS.map((m, i) => `<button type="button" aria-label="${m.name}" title="${m.name}" aria-pressed="${!i}"><svg viewBox="0 0 22 20" aria-hidden="true"><path d="M11 0 22 20H0z"/></svg></button>`).join("")}<button type="button" class="pause" aria-label="Pause all animation"><svg viewBox="0 0 20 20" aria-hidden="true"><path class="bars" d="M5 3h4v14H5zM11 3h4v14h-4z"/><path class="play" d="M5 2.5 17 10 5 17.5z"/></svg></button></div>

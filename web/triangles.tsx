@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { matchColors, nearestDemo } from "../src/demos.ts";
-import { clampTriangles, fromSlider, isItemKind, LIMITS, toSlider } from "../src/options.ts";
+import { clampTriangles, fromSlider, LIMITS, rangeOf, toSlider } from "../src/options.ts";
 import { Cutout } from "./cutout.tsx";
 import { Check, count, Facet, Icon, Room, roomStyle } from "./parts.tsx";
 import { DEMO_ROOM } from "./rooms.ts";
@@ -24,7 +24,7 @@ export function Count({ label = "Triangles", value, body, onChange }: Props) {
 
 /** A slider whose track gets finer, like the model does. */
 export function Slider({ label = "Triangles", value, body, onChange }: Props) {
-  const box = useRef<HTMLDivElement>(null), [w, setW] = useState(0), [low, high] = LIMITS[isItemKind(body) ? "item" : "character"], at = toSlider(value, body), h = 38;
+  const box = useRef<HTMLDivElement>(null), [w, setW] = useState(0), [low, high] = LIMITS[rangeOf(body)], at = toSlider(value, body), h = 38;
   useEffect(() => { const o = new ResizeObserver(([e]) => setW(Math.round(e!.contentRect.width))); o.observe(box.current!); return () => o.disconnect(); }, []);
   const d = useMemo(() => strip(w, h).map((t) => t.d).join(""), [w]), edge = 6 + (w - 12) * at / 100;
   return (
@@ -55,7 +55,7 @@ export function DemoStage({ figures, palette, color = DEMO_ROOM, layout, ends, t
     setError("");
     demos.forEach((d, i) => { if (shown.current[i] !== d.url || !x.figures[i]!.root) { shown.current[i] = d.url; x.figures[i]!.load(d.url).catch(() => { if (viewer.current === x) setError("The demo could not be shown."); }); } });
   }, [urls]);
-  const [low, high] = LIMITS[isItemKind(figures[0]!.body) ? "item" : "character"];
+  const [low, high] = LIMITS[rangeOf(figures[0]!.body)];
   return (
     <div className="stage demo" style={roomStyle(color)}>
       <Room color={color} />

@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from "react";
-import { isItemKind, OPTIONS_FOR, type Options } from "../src/options.ts";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { OPTIONS_FOR, rangeOf, usualTriangles, type Options } from "../src/options.ts";
 import { send, type Job, type State } from "./api.ts";
 import { draft } from "./draft.ts";
 import { Choice, ModelOptions } from "./options.tsx";
 import { Icon, Images, plainImages, Select, useAction } from "./parts.tsx";
 import { Count, DemoStage, Slider } from "./triangles.tsx";
-import { KINDS } from "./words.ts";
+import { GROUPS, KINDS } from "./words.ts";
 
 const last = { preset: "", kind: "character" as string };
 
@@ -14,14 +14,14 @@ export function NewPage({ state }: { state: State }) {
   const wanted = asked.get("preset") ?? last.preset;
   const [preset, setPreset] = useState(ready.some((p) => p.slug === wanted) ? wanted : ready[0]?.slug ?? ""), [kindId, setKind] = useState(asked.get("kind") ?? last.kind);
   const [description, setDescription] = useState(draft.description), [images, setImages] = useState(draft.images), [options, setOptions] = useState<Options>({}), [human, setHuman] = useState(false);
-  const [numbers, setNumbers] = useState<{ character?: number; item?: number }>({});            // empty until the owner moves the slider
+  const [numbers, setNumbers] = useState<Partial<Record<string, number>>>({});            // empty until the owner moves the slider
   const { busy, error, run } = useAction(), requestId = useRef(crypto.randomUUID());
   useEffect(() => { Object.assign(draft, { description: "", images: [] }); }, []);
   const chosen = ready.find((p) => p.slug === preset)?.approved, kinds = KINDS.filter((k) => k.body !== "quadruped" || chosen?.bodies.includes("quadruped"));
-  const kind = kinds.find((k) => k.id === kindId) ?? kinds[0]!, body = kind.body ?? (human ? "humanoid" : undefined), range = isItemKind(body) ? "item" : "character";
-  const triangles = numbers[range] ?? (range === "item" ? chosen?.itemBudget : chosen?.budget) ?? 0, palette = chosen?.palette ?? {};
+  const kind = kinds.find((k) => k.id === kindId) ?? kinds[0]!, body = kind.body ?? (human ? "humanoid" : undefined), range = rangeOf(body);
+  const triangles = numbers[range] ?? (chosen ? usualTriangles(body, chosen) : 0), palette = chosen?.palette ?? {};
   // what another kind or preset does not have is left out, but comes back when the owner switches back
-  const can = OPTIONS_FOR[body ?? "humanoid"] ?? [], fits = Object.fromEntries(Object.entries(options).filter(([k, v]) => can.includes(k as keyof Options) && !(k === "weapon" && body === "weapon" && v === "unarmed"))) as Options;
+  const can = (OPTIONS_FOR[body ?? "humanoid"] ?? []).filter((k): boolean => k !== "held"), fits = Object.fromEntries(Object.entries(options).filter(([k, v]) => can.includes(k as keyof Options) && !(k === "weapon" && body === "weapon" && v === "unarmed"))) as Options;
   if (fits.colors) { const known = fits.colors.filter((c) => c in palette); if (known.length) fits.colors = known; else delete fits.colors; }
   const set = Object.keys(fits).length + (human && kind.id === "character" ? 1 : 0), waiting = state.jobs.filter((j) => j.status === "running" || j.status === "queued").length;
   const create = () => run(async () => {
@@ -34,9 +34,13 @@ export function NewPage({ state }: { state: State }) {
     <form className="maker" onSubmit={(e) => { e.preventDefault(); void create(); }}>
       <div className="form">
         <h1>New model</h1>
-        <fieldset className="kinds"><legend className="hidden">What to make</legend>
-          {kinds.map((k) => <label key={k.id}><input type="radio" name="kind" checked={k.id === kind.id} onChange={() => setKind(k.id)} /><span><img src={`/pictures/kind-${k.id}.webp`} alt="" />{k.name}</span></label>)}
-        </fieldset>
+        <div className="kinds" role="radiogroup" aria-label="What to make">
+          {GROUPS.map((g) => { const mine = kinds.filter((k) => k.group === g.id); return (
+            <div key={g.id} role="group" aria-labelledby={`kinds-${g.id}`} className={g.id} style={{ "--n": mine.length } as CSSProperties}><span className="group" id={`kinds-${g.id}`}>{g.name}</span>
+              {mine.map((k) => <label key={k.id}><input type="radio" name="kind" checked={k.id === kind.id} aria-describedby="kind-hint" onChange={() => setKind(k.id)} /><span><img src={`/pictures/kind-${k.id}.webp`} alt="" />{k.name}</span></label>)}
+            </div>); })}
+          <p className="hint" id="kind-hint">{kind.hint}</p>
+        </div>
         <label className="field">{kind.ask}
           <textarea rows={3} autoFocus value={description} placeholder={kind.example} onChange={(e) => setDescription(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void create(); }} />
