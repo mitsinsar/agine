@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { basename, join } from "node:path";
 import { demoFile } from "./demos.ts";
 import { ENGINES, exportVersion, type Engine, type Exported } from "./export.ts";
-import { isPreset, jobDir, type Image, type Tools } from "./job.ts";
+import { isPreset, isQuick, jobDir, type Image, type Tools } from "./job.ts";
 import { Library, moveToTrash, type Trash } from "./library.ts";
 import { readOptions, readPace, readPresetOptions, readTriangles } from "./options.ts";
 import { ROOT } from "./paths.ts";
@@ -13,10 +13,10 @@ import { SAMPLES } from "./preset-build.ts";
 import { Presets } from "./presets.ts";
 import { runProcess } from "./process.ts";
 import { Queue } from "./queue.ts";
-import { setupProblems } from "./setup.ts";
+import { setupProblems, type Trouble } from "./setup.ts";
 
 export type AppOptions = {
-  home: string; port: number; tools?: Partial<Tools>; trash?: Trash; setup?: () => Promise<string[]>; show?: (path: string) => Promise<void>;
+  home: string; port: number; tools?: Partial<Tools>; trash?: Trash; setup?: typeof setupProblems; show?: (path: string) => Promise<void>;
   exporter?: (versionDir: string, engine: Engine, name: string) => Promise<Exported>;
 };
 export type App = { url: string; close: () => Promise<void> };
@@ -41,12 +41,19 @@ export async function startServer(o: AppOptions): Promise<App> {
   const settings = (): { engine: Engine } => { try { return { engine: "unity", ...JSON.parse(readFileSync(settingsFile, "utf8")) }; } catch { return { engine: "unity" }; } };
   const exports = new Map<string, string>();
 
-  let known: { at: number; problems: Promise<string[]> } | undefined;
+  let known: { until: number; problems: Promise<Trouble[]> } | undefined;
   const problems = (fresh = false) => {
-    if (fresh || !known || Date.now() - known.at > 30_000) known = { at: Date.now(), problems: setup().catch((e: Error) => [e.message]) };
+    if (fresh || !known || Date.now() > known.until) {
+      const asked = known = { until: Infinity, problems: setup() };
+      const keep = (ms: number) => { asked.until = Date.now() + ms; };
+      asked.problems.then((p) => keep(p.length ? 2000 : 30_000), () => keep(0));       // someone who is fixing it wants to see that at once
+    }
     return known.problems;
   };
-  const ready = async () => { const p = await problems(true); if (p.length) throw new Problem(409, p.join(" ")); };
+  const need = (p: Trouble[]) => { if (p.length) throw new Problem(409, p.map((t) => t.message).join(" ")); };
+  const ready = async () => need(await problems(true));
+  /** For work that Claude has no part in. */
+  const blenderReady = async () => need((await setup("blender")).filter((t) => t.what === "blender"));
 
   async function api(method: string, path: string[], req: IncomingMessage) {
     const [kind, id = "", sub, number, action] = path, n = Number(number);
@@ -62,7 +69,7 @@ export async function startServer(o: AppOptions): Promise<App> {
       return queue.create(job);
     }
     if (kind === "jobs" && method === "GET" && id && !sub) { const job = jobRecord(home, queue, id); if (job) return job; throw missing(); }
-    if (kind === "jobs" && method === "POST" && sub === "continue") { await ready(); queue.continue(id, optional(body, "body")); return {}; }
+    if (kind === "jobs" && method === "POST" && sub === "continue") { const job = queue.get(id); await (job && isQuick(job) ? blenderReady() : ready()); queue.continue(id, optional(body, "body")); return {}; }
     if (kind === "jobs" && method === "POST" && sub === "keep") { queue.keep(id); return {}; }
     if (kind === "jobs" && method === "DELETE" && id) { await queue.cancel(id); return {}; }
     if (kind === "presets" && method === "POST") {
@@ -94,7 +101,7 @@ export async function startServer(o: AppOptions): Promise<App> {
       if (method === "POST" && sub === "gear") {
         library.get(id);
         const gear = { model: id, version: Number(body.version), ...optional(body, "weapon"), ...optional(body, "shield"), ...optional(body, "requestId") };
-        await ready();
+        await blenderReady();
         return queue.gear(gear);
       }
       if (method === "POST" && sub === "versions" && Number.isInteger(n)) {
@@ -104,7 +111,7 @@ export async function startServer(o: AppOptions): Promise<App> {
         if (action === "colors") {
           library.get(id);
           const wanted = { model: id, version: n, colors: body.colors, ...optional(body, "requestId") };
-          await ready();
+          await blenderReady();
           return queue.recolor(wanted);
         }
         if (action === "export") {
@@ -112,6 +119,7 @@ export async function startServer(o: AppOptions): Promise<App> {
           if (!engine) throw new Problem(400, "Choose an engine.");
           const m = library.get(id);
           if (!m.versions.some((v) => v.n === n)) throw missing();
+          await blenderReady();
           if (body.remember !== false) {                                       // an agent's choice is not the owner's
             writeFileSync(`${settingsFile}.tmp`, JSON.stringify({ ...settings(), engine }));
             renameSync(`${settingsFile}.tmp`, settingsFile);

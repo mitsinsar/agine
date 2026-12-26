@@ -1,6 +1,8 @@
 import { draftReader, type OnDraft, type StreamEvent } from "./draft.ts";
+import { claudePath, signInCommand } from "./find.ts";
 import type { Work } from "./phases.ts";
 import { runProcess, type Finished } from "./process.ts";
+import { CLAUDE_MISSING } from "./setup.ts";
 
 export type ClaudeProblem = "missing" | "signed_out" | "usage_limit" | "no_session" | "failed";
 export class ClaudeError extends Error {
@@ -64,10 +66,10 @@ async function turn(o: ClaudeOptions): Promise<ClaudeAnswer | undefined> {
   };
   let done: Finished;
   try {
-    done = await runProcess(process.env.AGINE_CLAUDE ?? "claude", args, { cwd: o.cwd, input: o.prompt, signal: o.signal, quietMs: o.quietMs ?? QUIET_MS, onLine });
+    done = await runProcess(claudePath(), args, { cwd: o.cwd, input: o.prompt, signal: o.signal, quietMs: o.quietMs ?? QUIET_MS, onLine });
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") {
-      throw new ClaudeError("missing", "Claude Code is not installed, or not on your PATH. Install it, then try again.");
+      throw new ClaudeError("missing", CLAUDE_MISSING);
     }
     throw e;
   }
@@ -79,7 +81,7 @@ async function turn(o: ClaudeOptions): Promise<ClaudeAnswer | undefined> {
 // Markers from code.claude.com/docs/en/errors.md and the SDK's assistant message errors.
 function explain(error: string | undefined, text: string) {
   if (error === "authentication_failed" || /run \/login|failed to authenticate/i.test(text)) {
-    return new ClaudeError("signed_out", "Claude Code is not signed in. Run `claude` in a terminal, sign in, then try again.");
+    return new ClaudeError("signed_out", `Claude Code is not signed in. Run \`${signInCommand()}\` in a terminal, then try again.`);
   }
   if (error === "rate_limit" || /hit your .*limit|usage limit/i.test(text)) {
     return new ClaudeError("usage_limit", `Your Claude usage limit is reached. ${text}`.trim());

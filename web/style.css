@@ -390,6 +390,20 @@ dl div:not(.tall) dd { text-align: right; }
 .first form .problem { padding: 0 14px; font-size: 15px; }
 .first .button.quiet { min-height: 36px; padding: 0 6px; background: none; color: var(--soft); font-weight: 500; }
 .first .main { margin-left: auto; }
+.setup .main { margin-left: 0; justify-self: start; }
+.setup .say h1 { font-size: min(104px, 7.4cqw); }
+.steps { display: grid; margin: 0; padding: 4px 20px; list-style: none; border-radius: 16px; background: #17191e; color: #f4f5f7; color-scheme: dark; }
+.steps li { display: flex; gap: 14px; padding: 16px 0; }
+.steps li + li { border-top: 1px solid var(--line); }
+.steps li > div { display: grid; gap: 10px; flex: 1; min-width: 0; justify-items: start; }
+.steps .mark { display: grid; place-items: center; width: 24px; height: 24px; flex: none; border: 1.5px solid var(--mute); border-radius: 50%; }
+.steps .done .mark { border-color: transparent; background: #f4f5f7; color: #17191e; }
+.steps .done h2, .steps .later h2 { color: var(--soft); }
+.steps p { font-size: 16px; line-height: 23px; font-weight: 400; color: var(--soft); overflow-wrap: anywhere; }
+.command { display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 4px 4px 14px; border-radius: 10px; background: var(--raised); }
+.command code { flex: 1; min-width: 0; font: 14px/20px ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
+.command button { min-height: 40px; background: var(--hover); }
+.setup .small { font-size: 15px; line-height: 21px; }
 .cast span { position: absolute; }
 .cast img { position: relative; height: 100%; }
 .cast span::before { content: ""; position: absolute; left: -4%; right: 2%; bottom: -3.5%; height: 9%; border-radius: 50%; background: #0003; }
@@ -476,6 +490,8 @@ dialog::backdrop { background: #0008; }
   .say { width: auto; max-width: none; padding: 88px 20px 20px; gap: 16px; }
   .say h1 { font-size: min(88px, 17cqw); }
   .say p { font-size: 18px; line-height: 25px; }
+  .setup .say h1 { font-size: min(64px, 13cqw); }
+  .setup .cast { display: none; }
   .first { min-height: max(100vh, 900px); }
   .first .main { flex: 1 1 100%; }
   .cast span:nth-child(1) { right: 52%; bottom: 8%; height: 34%; }

@@ -1,11 +1,11 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { requireBlender } from "./blender.ts";
 import { describe, runJob, type Status } from "./job.ts";
 import { isItemKind, ITEM_KINDS, readTriangles, USUAL_PACE } from "./options.ts";
 import { home, ROOT } from "./paths.ts";
 import { PHASE_WORDS } from "./phases.ts";
+import { blenderTrouble } from "./setup.ts";
 
 const ENDINGS: Record<Status, string> = {
   queued: "", canceled: "Canceled.", needs_body: "This character needs another body type.",
@@ -19,7 +19,9 @@ if (!description.trim()) fail('Describe the character, for example: npm run gene
 if (!/^[a-z0-9_-]+$/i.test(values.preset) || !existsSync(join(presetDir, "preset.json"))) fail(`There is no preset called "${values.preset}".`);
 
 if (body && !isItemKind(body) && !["humanoid", "quadruped"].includes(body)) fail(`There is no kind called "${body}". Choose from: humanoid, quadruped, ${ITEM_KINDS.join(", ")}.`);
-try { readTriangles(values.triangles && Number(values.triangles), body); requireBlender(); } catch (e) { fail((e as Error).message); }
+try { readTriangles(values.triangles && Number(values.triangles), body); } catch (e) { fail((e as Error).message); }
+const trouble = await blenderTrouble();
+if (trouble) fail(trouble.message);
 for (const s of [process.stdout, process.stderr]) s.on("error", () => { /* the terminal was closed */ });
 
 const stop = new AbortController(), start = Date.now();

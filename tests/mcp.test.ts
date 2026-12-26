@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import type { BuildOptions } from "../src/blender.ts";
 import { ClaudeError, type ClaudeOptions } from "../src/claude.ts";
+import type { Trouble } from "../src/setup.ts";
 import { ENGINES } from "../src/export.ts";
 import { check } from "../src/mcp-schema.ts";
 import { OPTIONS_FOR } from "../src/options.ts";
@@ -30,7 +31,7 @@ function glb(parts: Record<string, string[]>) {
   return Buffer.concat([head, json, next, bin]);
 }
 
-let home: string, project: string, app: App, problems: string[], asked: ClaudeOptions[], children: ChildProcess[];
+let home: string, project: string, app: App, problems: Trouble[], asked: ClaudeOptions[], children: ChildProcess[];
 async function claude(o: ClaudeOptions) {
   asked.push(o);
   o.signal!.throwIfAborted();
@@ -269,7 +270,7 @@ test("mistakes are explained in words", async () => {
     const r = await c.call(tool, args);
     expect(r.failed, `${tool} ${JSON.stringify(args)}: ${r.text}`).toBe(true); expect(r.text).toMatch(why); expect(r.text.length).toBeLessThan(300);
   }
-  problems.push("Blender is missing.");
+  problems.push({ what: "blender", state: "missing", message: "Blender is missing." });
   expect(await c.call("create_model", { preset: "xyz", kind: "humanoid", description: "y" })).toMatchObject({ failed: true, text: "Blender is missing." });
   expect((await state()).jobs).toEqual([]);
 });

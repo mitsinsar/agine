@@ -54,7 +54,7 @@ Nobody touched them up. Turn them, play their moves and paint them on [agine.tor
 
 ## Quick start
 
-You need macOS, [Node](https://nodejs.org) 22 or newer, [Blender](https://www.blender.org) 5.2 and [Claude Code](https://code.claude.com), signed in.
+You need macOS, [Node](https://nodejs.org) 22 or newer, [Blender](https://www.blender.org) 5.2 or newer and [Claude Code](https://code.claude.com), signed in.
 
 ```bash
 git clone https://github.com/mitsinsar/agine
@@ -63,7 +63,7 @@ npm install
 npm start
 ```
 
-The app opens at http://127.0.0.1:5275. Every model counts against your Claude usage. You choose how each one is made:
+The app opens at http://127.0.0.1:5275. If Blender or Claude Code is missing, it shows you what to do. If one is installed somewhere unusual, set `AGINE_BLENDER` or `AGINE_CLAUDE` to its full path. Every model counts against your Claude usage. You choose how each one is made:
 
 - **Quick**, the normal way, is good for most models. In our trials, nine models took 48 seconds to 2 and a half minutes each.
 - **Careful** thinks longer and polishes more. Five characters took about twice the time and usage of quick ones.

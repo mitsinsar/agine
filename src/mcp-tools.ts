@@ -9,12 +9,13 @@ import { readImages } from "./mcp-images.ts";
 import type { Schema } from "./mcp-schema.ts";
 import { clampTriangles, isItemKind, isWorldKind, kindOf, MOTION, OPTIONS_FOR, usualTriangles, WORDS, PACES, USUAL_PACE } from "./options.ts";
 import type { Preset } from "./presets.ts";
+import type { Trouble } from "./setup.ts";
 
 export { AppError };
 export type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
 type Context = { signal: AbortSignal; progress: (now: number, total: number, message: string) => void };
 type Job = JobState & { step?: string };
-type State = { models: Model[]; jobs: Job[]; held?: string; presets: Preset[]; problems: string[] };
+type State = { models: Model[]; jobs: Job[]; held?: string; presets: Preset[]; problems: Trouble[] };
 export type Tool = {
   name: string; title: string; description: string; inputSchema: Schema;
   annotations: { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean };
@@ -213,7 +214,7 @@ export const TOOLS: Tool[] = [
     inputSchema: obj({}),
     async run(_, c) {
       const s = await state(c);
-      return say(s.problems.length ? `Nothing new can be made until the user fixes this: ${s.problems.join(" ")}` : "Use a preset's id for create_model. Models of one game should share a preset.", {
+      return say(s.problems.length ? `Nothing new can be made until the user fixes this: ${s.problems.map((p) => p.message).join(" ")}` : "Use a preset's id for create_model. Models of one game should share a preset.", {
         presets: s.presets.map((p) => p.approved ? {
           id: p.slug, name: p.name, ...(p.approved.description ? { description: clip(p.approved.description) } : {}), rules: p.approved.rules.map((r) => clip(r)), palette: p.approved.palette,
           kinds: KINDS.filter((k) => isItemKind(k) || p.approved!.bodies.includes(k)), usual_triangles: { characters: p.approved.budget, items: p.approved.itemBudget, ...Object.fromEntries(KINDS.filter(isWorldKind).map((k) => [k, usualTriangles(k, p.approved!)])) }, ...(p.draft ? { note: "A changed draft waits for the owner's approval." } : {}),
@@ -246,7 +247,7 @@ export const TOOLS: Tool[] = [
     description: "Lists all jobs that are waiting, running, paused or failed, also those the owner started. Use it when you lost a job's id or something does not start.",
     inputSchema: obj({}),
     async run(_, c) {
-      const s = await state(c), trouble = [s.held && `Jobs that need Claude are on hold: ${s.held}`, ...s.problems].filter(Boolean).join(" ");
+      const s = await state(c), trouble = [s.held && `Jobs that need Claude are on hold: ${s.held}`, ...s.problems.map((p) => p.message)].filter(Boolean).join(" ");
       return s.jobs.length ? say(`${s.jobs.length} unfinished, the oldest first. ${trouble}`.trim(), s.jobs.map(jobOf)) : say(`No unfinished jobs. ${trouble}`.trim());
     },
   },

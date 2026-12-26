@@ -13,5 +13,7 @@
 (allow process-exec (literal (param "BLENDER")))
 (deny file-write*)
 (deny file-read-data (subpath (param "HOME")))
+; Blender may be installed in the home folder, and reads its own files
+(allow file-read-data (subpath (param "APP")))
 (allow file-read-data (subpath (param "JOB")) (subpath (param "KIT")) (subpath (param "PRESET")))
 (allow file-write* (subpath (param "JOB")) (literal "/dev/null") (literal "/dev/tty"))

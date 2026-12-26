@@ -7,6 +7,7 @@ import { Icon, Logo } from "./parts.tsx";
 import { ModelPage } from "./model.tsx";
 import { NewPage } from "./new.tsx";
 import { NewPresetPage, PresetPage, PresetsPage } from "./presets.tsx";
+import { SetupNotice, SetupPage } from "./setup.tsx";
 import "./style.css";
 
 function useRoute() {
@@ -23,10 +24,11 @@ function useRoute() {
 function App() {
   const { state, lost } = useAppState(), [page, id = ""] = useRoute(), menu = useRef<HTMLDetailsElement>(null);
   const first = !page && state && !state.models.length && !state.jobs.some((j) => j.kind === "create");
+  const setup = !!state && (page === "setup" || (!!first && state.problems.length > 0));
   useEffect(() => { if (menu.current) menu.current.open = false; }, [page, id]);
   const links = <><a href="#/" aria-current={!page ? "page" : page === "model" ? "true" : undefined}>Library</a><a href="#/presets" aria-current={page === "presets" ? "page" : /preset/.test(page ?? "") ? "true" : undefined}>Presets</a></>, make = page !== "new" && page !== "new-preset" && !first;
   return (
-    <div className={first ? "app over" : "app"}>
+    <div className={first || setup ? "app over" : "app"}>
       <header>
         <a className="brand" href="#/"><Logo />Agine</a>
         <nav>{links}</nav>
@@ -34,9 +36,10 @@ function App() {
         <details className="menu" ref={menu}><summary aria-label="Menu"><Icon name="menu" /></summary><nav>{links}<a href="#/new">New model</a></nav></details>
       </header>
       {lost && <p className="banner problem" role="alert">The connection to Agine is lost. If you closed it, start it again with npm start.</p>}
-      {state?.problems.map((p) => <p className="banner problem" role="alert" key={p}>{p}</p>)}
+      {state && !setup && <SetupNotice problems={state.problems} />}
       <main>
         {!state ? <p className="hint page">Loading</p>
+          : setup ? <SetupPage state={state} />
           : first ? <FirstPage state={state} />
           : page === "new" ? <NewPage state={state} />
           : page === "model" ? <ModelPage state={state} id={id} key={id} />
