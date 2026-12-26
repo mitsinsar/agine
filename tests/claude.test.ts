@@ -15,7 +15,7 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllEnvs(); rmSync(cwd, { recursive: true, force: true }); });
 const calls = () => readFileSync(join(cwd, "log"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
 const LOCKED = ["-p", "--restricted", "--strict-mcp-config", "--tools", "Read,Write,Edit", "--permission-mode", "acceptEdits",
-  "--output-format", "stream-json", "--verbose", "--model", "opus"];
+  "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--model", "opus"];
 
 test("runs locked down in the job folder and returns the answer", async () => {
   const seen: string[] = [];
@@ -59,6 +59,25 @@ test("aborting stops it", async () => {
   const start = Date.now();
   await expect(runClaude({ cwd, prompt: "hi", signal: stop.signal })).rejects.toThrow(/abort/i);
   expect(Date.now() - start).toBeLessThan(2500);
+});
+
+test("a connection that goes silent is started again once", async () => {
+  vi.stubEnv("FAKE_CLAUDE", "stall_once");
+  expect((await runClaude({ cwd, prompt: "hi", sessionId: "s-9", quietMs: 600 })).text).toBe("Done.");
+  expect(calls()).toHaveLength(2);
+  expect(calls()[1]).toMatchObject({ args: calls()[0].args, input: "hi" });
+});
+
+test("silence twice in a row is reported", async () => {
+  vi.stubEnv("FAKE_CLAUDE", "hang");
+  await expect(runClaude({ cwd, prompt: "hi", quietMs: 500 })).rejects.toMatchObject({ problem: "failed", message: expect.stringMatching(/stopped answering/) });
+  expect(calls()).toHaveLength(2);
+});
+
+test("a long think that keeps reporting is left alone", async () => {
+  vi.stubEnv("FAKE_CLAUDE", "slow");
+  await runClaude({ cwd, prompt: "hi", quietMs: 700 });
+  expect(calls()).toHaveLength(1);
 });
 
 test.runIf(process.env.AGINE_REAL)("the real CLI looks at a picture, writes a file and remembers", async () => {

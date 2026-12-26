@@ -5,7 +5,7 @@ export class ClaudeError extends Error {
   problem: ClaudeProblem;
   constructor(problem: ClaudeProblem, message: string) { super(message); this.problem = problem; }
 }
-export type ClaudeOptions = { cwd: string; prompt: string; sessionId?: string; signal?: AbortSignal; onText?: (text: string) => void };
+export type ClaudeOptions = { cwd: string; prompt: string; sessionId?: string; signal?: AbortSignal; onText?: (text: string) => void; quietMs?: number };
 /** costUsd covers the whole conversation so far, including the turns before a resume. */
 export type ClaudeAnswer = { sessionId: string; text: string; costUsd: number };
 
@@ -14,10 +14,19 @@ type Event = {
   message?: { content?: { type: string; text?: string }[] };
 };
 
-/** One turn of Claude Code. It can only read and write files inside cwd. */
+const QUIET_MS = 4 * 60_000;             // it reports every few seconds, also while it thinks
+
+/** One turn of Claude Code. It can only read and write files inside cwd. A turn whose connection dies is started again once. */
 export async function runClaude(o: ClaudeOptions): Promise<ClaudeAnswer> {
+  const answer = await turn(o) ?? await turn(o);
+  if (!answer) throw new ClaudeError("failed", "Claude Code stopped answering. Check your internet connection, then try again.");
+  return answer;
+}
+
+/** Nothing when it went silent. */
+async function turn(o: ClaudeOptions): Promise<ClaudeAnswer | undefined> {
   const args = ["-p", "--restricted", "--strict-mcp-config", "--tools", "Read,Write,Edit", "--permission-mode", "acceptEdits",
-    "--output-format", "stream-json", "--verbose", "--model", process.env.AGINE_MODEL ?? "opus"];
+    "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--model", process.env.AGINE_MODEL ?? "opus"];
   if (o.sessionId) args.push("--resume", o.sessionId);
   let result: Event | undefined, error: string | undefined;
   const onLine = (line: string) => {
@@ -31,7 +40,7 @@ export async function runClaude(o: ClaudeOptions): Promise<ClaudeAnswer> {
   };
   let done: Finished;
   try {
-    done = await runProcess(process.env.AGINE_CLAUDE ?? "claude", args, { cwd: o.cwd, input: o.prompt, signal: o.signal, onLine });
+    done = await runProcess(process.env.AGINE_CLAUDE ?? "claude", args, { cwd: o.cwd, input: o.prompt, signal: o.signal, quietMs: o.quietMs ?? QUIET_MS, onLine });
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") {
       throw new ClaudeError("missing", "Claude Code is not installed, or not on your PATH. Install it, then try again.");
@@ -39,6 +48,7 @@ export async function runClaude(o: ClaudeOptions): Promise<ClaudeAnswer> {
     throw e;
   }
   if (result && !result.is_error) return { sessionId: result.session_id ?? "", text: result.result ?? "", costUsd: result.total_cost_usd ?? 0 };
+  if (done.quiet) return;
   throw explain(error, result?.result || done.stderr.trim());
 }
 

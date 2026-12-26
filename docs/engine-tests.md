@@ -3,6 +3,7 @@
 | Engine | Version | Result |
 |---|---|---|
 | Godot (GLB) | 4.7.2 | Works. 20 bones, all 7 clips play, idle, walk and run loop. A separate weapon or shield file attached to its bone lands within 0.0 mm of the character's own, in every clip. |
+| Godot, four-legged | 4.7.2 | Works. 22 bones, all 4 clips play, idle, walk and run loop, the jaw opens 40 degrees in the bite. The FBX made for Unity gives the same poses when Godot reads it. |
 | Unity (FBX) | 6000.6.7f1 | **Untested.** The editor needs an activated license, and none was at hand. The same FBX files were read by Godot: bones, clips and gear placement are right there (0.0 mm). |
 | Unreal (FBX) | not installed | **Untested.** |
 | Generic GLB | three.js, in the app's own viewer | Works. |

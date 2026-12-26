@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Stands in for the Claude Code CLI. FAKE_CLAUDE picks what happens; every call is appended to FAKE_LOG.
-import { appendFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 if (process.argv[2] === "auth") {
   const loggedIn = process.env.FAKE_CLAUDE !== "signed_out";
   console.log(JSON.stringify({ loggedIn }));
@@ -24,6 +24,8 @@ switch (process.env.FAKE_CLAUDE) {
   case "error": result({ subtype: "error_during_execution", is_error: true, result: "Something broke" }); break;
   case "gone": console.error("No conversation found with session ID: s-1"); result({ subtype: "error_during_execution", is_error: true, result: undefined, total_cost_usd: 0 }); process.exit(1); break;
   case "silent": process.exit(1); break;
+  case "stall_once": if (readFileSync(process.env.FAKE_LOG, "utf8").trim().split("\n").length === 1) await new Promise((r) => setTimeout(r, 60_000)); result({}); break;
+  case "slow": for (let i = 0; i < 6; i++) { await new Promise((r) => setTimeout(r, 200)); say({ type: "system", subtype: "thinking_tokens" }); } result({}); break;
   case "hang": await new Promise((r) => setTimeout(r, 60_000)); break;
   default:
     say({ type: "assistant", message: { content: [{ type: "text", text: "Designing the beard." }, { type: "tool_use", name: "Write", input: {} }] } });
