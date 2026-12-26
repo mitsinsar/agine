@@ -2,17 +2,22 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, r
 import { join } from "node:path";
 import type { JobState } from "./job.ts";
 import { moveToTrash, type Trash } from "./library.ts";
+import { DEFAULT_ITEM_TRIANGLES } from "./options.ts";
 import { KIT, ROOT } from "./paths.ts";
 
 export type PresetFile = {
   name: string; version: number; triangle_budget: number; metals: string[]; palette: Record<string, string>; motion: Record<string, number>; rules: string[]; bodies?: string[];
+  /** Versions from before items do not say. */
+  item_triangle_budget?: number;
+  /** Only in the copy for one job: the number the owner chose. */
+  triangle_target?: number;
 };
 /** Where a version came from. The built-in one has none of this. */
 type About = {
   description: string; request?: string; note?: string; images: number; problems: string[]; created: string; workJob?: string; sessionId?: string; sessionCost: number;
 };
 export type PresetVersion = Omit<About, "workJob" | "sessionId" | "sessionCost"> & {
-  version: number; bodies: string[]; palette: Record<string, string>; metals: string[]; rules: string[]; motion: Record<string, number>; budget: number; samples: string[];
+  version: number; bodies: string[]; palette: Record<string, string>; metals: string[]; rules: string[]; motion: Record<string, number>; budget: number; itemBudget: number; samples: string[];
 };
 export type Preset = { slug: string; name: string; approved?: PresetVersion; draft?: PresetVersion };
 
@@ -118,7 +123,7 @@ export class Presets {
   private view(dir: string): { name: string; view: PresetVersion } {
     const p: PresetFile = JSON.parse(readFileSync(join(dir, "preset.json"), "utf8")), { workJob: _w, sessionId: _s, sessionCost: _c, ...a } = about(dir);
     const files = (name: string) => existsSync(join(dir, name)) ? readdirSync(join(dir, name)).sort() : [];
-    return { name: p.name, view: { ...a, images: files("images").length, version: p.version, bodies: p.bodies ?? ["humanoid"], palette: p.palette, metals: p.metals, rules: p.rules, motion: p.motion, budget: p.triangle_budget, samples: files("samples") } };
+    return { name: p.name, view: { ...a, images: files("images").length, version: p.version, bodies: p.bodies ?? ["humanoid"], palette: p.palette, metals: p.metals, rules: p.rules, motion: p.motion, budget: p.triangle_budget, itemBudget: p.item_triangle_budget ?? DEFAULT_ITEM_TRIANGLES, samples: files("samples") } };
   }
 }
 

@@ -16,12 +16,13 @@ def inspect(blend, out, preset_dir):
     bpy.ops.wm.open_mainfile(filepath=blend, use_scripts=False)
     scene = bpy.context.scene
     meta = json.loads(scene["agine_meta"])
-    results = checks.run_checks(scene, preset["triangle_budget"], preset["palette"])
+    results = checks.run_checks(scene, preset["triangle_budget"], preset["palette"], preset.get("triangle_target"))
     rig, body = scene.objects["rig"], scene.objects["body"]
     scene.frame_set(0)
     bpy.ops.export_scene.gltf(filepath=os.path.join(out, "character.glb"), export_format="GLB", export_animation_mode="NLA_TRACKS",
                               export_yup=True, export_cameras=False, export_lights=False)
     render.render_all(scene, meta, out)
+    meta["gear"] = [n for n in ("weapon", "shield") if n in scene.objects]
     report = {
         "ok": passed(results), "checks": results, "meta": meta,
         "triangles": next(c["value"] for c in results if c["id"] == "triangles"),

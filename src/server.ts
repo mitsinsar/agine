@@ -6,6 +6,7 @@ import { basename, join } from "node:path";
 import { ENGINES, exportVersion, type Engine, type Exported } from "./export.ts";
 import { isPreset, jobDir, type Image, type Tools } from "./job.ts";
 import { Library, moveToTrash, type Trash } from "./library.ts";
+import { readOptions, readTriangles } from "./options.ts";
 import { ROOT } from "./paths.ts";
 import { SAMPLES } from "./preset-build.ts";
 import { Presets } from "./presets.ts";
@@ -53,7 +54,9 @@ export async function startServer(o: AppOptions): Promise<App> {
     }
     const body = method === "POST" || method === "PATCH" ? await json(req) : {};
     if (kind === "jobs" && method === "POST" && !id) {
-      const job = { preset: text(body.preset, "preset"), description: text(body.description ?? "", "description", 20_000), images: images(body.images), ...optional(body, "body"), ...optional(body, "requestId") };
+      const preset = text(body.preset, "preset"), wanted = optional(body, "body"), colors = Object.keys(presets.list().find((p) => p.slug === preset)?.approved?.palette ?? {});
+      const triangles = readTriangles(body.triangles, wanted.body), options = readOptions(body.options, wanted.body, colors);
+      const job = { preset, description: text(body.description ?? "", "description", 20_000), images: images(body.images), ...wanted, ...(triangles ? { triangles } : {}), ...(options ? { options } : {}), ...optional(body, "requestId") };
       await ready();
       return queue.create(job);
     }
@@ -80,7 +83,7 @@ export async function startServer(o: AppOptions): Promise<App> {
       }
       if (method === "DELETE") { await queue.removeModel(id); return {}; }
       if (method === "POST" && sub === "change") {
-        const change = { model: id, version: Number(body.version), request: text(body.request ?? "", "request", 20_000), images: images(body.images), ...optional(body, "requestId") };
+        const change = { model: id, version: Number(body.version), request: text(body.request ?? "", "request", 20_000), images: images(body.images), triangles: readTriangles(body.triangles, library.get(id).body), ...optional(body, "requestId") };
         await ready();
         return queue.change(change);
       }

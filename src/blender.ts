@@ -10,7 +10,7 @@ export type Check = {
 };
 export type Report = {
   ok: boolean; checks: Check[]; triangles: number; height: number; speeds: { walk: number; run: number };
-  meta: { name: string; tags: string[]; weapon_type: string; weapon_note?: string; body?: string; preset: string; preset_version: number };
+  meta: { name: string; tags: string[]; weapon_type: string; weapon_note?: string; body?: string; gear?: string[]; preset: string; preset_version: number };
 };
 export type BuildError = { type: string; message: string; line?: number };
 export type BuildResult = { ok: true; dir: string; report: Report } | { ok: false; error: BuildError };

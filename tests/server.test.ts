@@ -183,3 +183,14 @@ test("a preset draft can be discarded, and problems are explained", async () => 
   problems.push("Blender is missing.");
   expect((await call("POST", "/api/presets", { name: "A", description: "x" })).status).toBe(409);
 });
+
+test("triangles and options are checked before a job starts", async () => {
+  const ask = (more: object) => call("POST", "/api/jobs", { preset: "xyz", description: "a smith", ...more });
+  for (const bad of [{ triangles: 499 }, { triangles: 20_001 }, { triangles: "x" }, { options: { colors: ["pink"] } }, { options: { hat: 1 } }]) {
+    const r = await ask(bad);
+    expect(r.status).toBe(400);
+    expect(r.json().error).toMatch(/\.$/);
+  }
+  expect((await state()).jobs).toEqual([]);
+  expect((await ask({ triangles: 1500, options: { height: "tall" } })).json()).toMatchObject({ triangles: 1500, options: { height: "tall" } });
+});

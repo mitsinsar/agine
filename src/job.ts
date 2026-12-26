@@ -1,19 +1,22 @@
 import { randomBytes } from "node:crypto";
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { buildAndInspect, type BuildError } from "./blender.ts";
+import { buildAndInspect, type BuildError, type Report } from "./blender.ts";
 import { ClaudeError, runClaude } from "./claude.ts";
+import type { Motion, Options } from "./options.ts";
 import { KIT } from "./paths.ts";
 import { buildPreset, PRESET_SOURCES, presetSources, type Sources } from "./preset-build.ts";
 import { changePrompt, errorPrompt, firstPrompt, insistPrompt, pickUpPrompt, presetChangePrompt, presetPickUpPrompt, presetPrompt, presetReviewPrompt, reviewPrompt, unchangedPrompt } from "./prompts.ts";
 
-export type Round = { n: number; seconds: number; failed: { id: string; detail: string }[]; error?: BuildError };
+export type Round = { n: number; seconds: number; failed: { id: string; detail: string }[]; /** Not what was asked for, but no reason to fail. */ notes?: string[]; error?: BuildError };
 export type Status = "queued" | "running" | "done" | "done_with_problems" | "failed" | "interrupted" | "paused" | "canceled" | "needs_body";
 export type JobState = {
   id: string; kind: "create" | "change" | "preset" | "preset_change"; created: string; status: Status;
   /** The job whose folder Claude works in. A conversation can only be resumed from the folder it began in. */
   workJob: string; modelId?: string; requestId?: string;
   description: string; request?: string; fromVersion?: number; images: string[]; body?: string; bodies?: string[];
+  /** How many triangles the owner chose, and the other choices. */
+  triangles?: number; options?: Options;
   /** For a preset job, the preset it makes. */
   preset: string; presetVersion: number; presetName?: string;
   sessionId?: string; sessionCost: number; costBefore: number;
@@ -27,9 +30,9 @@ export type JobState = {
 };
 export type Image = { type: "png" | "jpg" | "webp" | "gif"; data: Buffer };
 type Where = { presetDir: string; home: string };
-type CreateOptions = Where & { description: string; preset?: string; images?: Image[]; body?: string; requestId?: string };
+type CreateOptions = Where & { description: string; preset?: string; images?: Image[]; body?: string; triangles?: number; options?: Options; requestId?: string };
 type ChangeOptions = Where & {
-  request: string; script: string; version: number; preset?: string; images?: Image[]; requestId?: string;
+  request: string; script: string; version: number; preset?: string; images?: Image[]; triangles?: number; options?: Options; requestId?: string;
   model: { id: string; workJob: string; sessionId?: string; sessionCost?: number; description: string };
 };
 export type JobContext = Where & { signal?: AbortSignal; onStep?: (step: string) => void; onSave?: (job: JobState) => void };
@@ -48,15 +51,17 @@ export function saveJob(home: string, job: JobState) {
 export function createJob(o: CreateOptions): JobState {
   if (!o.description.trim() && !o.images?.length) throw new Error("Describe the character first, or add an image.");
   const id = jobId(o.description || "from-images");
-  return write(o, { id, kind: "create", workJob: id, description: o.description, ...(o.body ? { body: o.body } : {}), bodies: bodiesOf(o.presetDir), sessionCost: 0, costBefore: 0 });
+  return write(o, { id, kind: "create", workJob: id, description: o.description, ...(o.body ? { body: o.body } : {}), ...chosen(o), bodies: bodiesOf(o.presetDir), sessionCost: 0, costBefore: 0 });
 }
+
+const chosen = (o: Pick<CreateOptions, "triangles" | "options">) => ({ ...(o.triangles ? { triangles: o.triangles } : {}), ...(o.options ? { options: o.options } : {}) });
 
 /** A change to a finished character. It starts from the script of the version the owner is looking at. */
 export function createChange(o: ChangeOptions): JobState {
   if (!o.request.trim() && !o.images?.length) throw new Error("Say what to change first.");
   const { id: modelId, workJob, sessionId, sessionCost = 0, description } = o.model;
   const job = write(o, {
-    id: jobId(o.request || "from-images"), kind: "change", modelId, workJob, description, request: o.request, fromVersion: o.version,
+    id: jobId(o.request || "from-images"), kind: "change", modelId, workJob, description, request: o.request, fromVersion: o.version, ...chosen(o),
     ...(sessionId ? { sessionId } : {}), sessionCost, costBefore: sessionId ? sessionCost : 0,
   });
   writeFileSync(join(jobDir(o.home, job.id), "base.py"), o.script);
@@ -113,7 +118,8 @@ export async function continueJob(start: JobState, o: JobContext, overrides: Par
   const own = jobDir(o.home, job.id), dir = jobDir(o.home, job.workJob), script = join(dir, "character.py"), cannot = join(dir, "cannot.txt");
   if (!isPreset(job)) job.bodies = bodiesOf(o.presetDir);
   const forPreset = isPreset(job), changing = job.kind === "change" || job.kind === "preset_change", thing = forPreset ? "style" : "character";
-  if (forPreset) preparePreset(dir, o.presetDir); else prepare(dir, o.presetDir);
+  if (forPreset) preparePreset(dir, o.presetDir); else prepare(dir, o.presetDir, job.triangles);
+  const presetDir = forPreset ? o.presetDir : tunePreset(o.presetDir, join(dir, "preset"), job.triangles, job.options?.motion);
   rmSync(cannot, { force: true });
   if (changing && from === "queued") {
     if (forPreset) for (const [f, text] of Object.entries(JSON.parse(readFileSync(join(own, "base.json"), "utf8")) as Sources)) writeFileSync(join(dir, f), text);
@@ -180,11 +186,12 @@ export async function continueJob(start: JobState, o: JobContext, overrides: Par
       if (forPreset) { mkdirSync(roundDir(n), { recursive: true }); writeFileSync(join(roundDir(n), "source.json"), source); }
       const result = forPreset
         ? await buildPreset({ jobDir: dir, outDir: roundDir(n), name: job.presetName!, version: job.presetVersion, signal })
-        : await build({ jobDir: dir, outDir: roundDir(n), presetDir: o.presetDir, signal });
-      const problems = result.ok ? result.report.checks.filter((c) => !c.ok && !c.warn_only) : [];
+        : await build({ jobDir: dir, outDir: roundDir(n), presetDir, signal });
+      const problems = result.ok ? [...result.report.checks.filter((c) => !c.ok && !c.warn_only), ...wishProblems(job.options, result.report)] : [];
+      const notes = result.ok ? result.report.checks.filter((c) => !c.ok && c.warn_only && NOTED.has(c.id)).map((c) => c.detail) : [];
       const round: Round = {
         n, seconds: Math.round((Date.now() - started) / 1000), failed: problems.map(({ id, detail }) => ({ id, detail })),
-        ...(result.ok ? {} : { error: result.error }),
+        ...(notes.length ? { notes } : {}), ...(result.ok ? {} : { error: result.error }),
       };
       job.rounds.push(round);
       job.bestRound = best(job.rounds);
@@ -220,7 +227,7 @@ function freshPrompt(job: JobState) {
 
 function afterBuild(job: JobState, r: Round) {
   if (r.error) return errorPrompt(r.error, isPreset(job));
-  return isPreset(job) ? presetReviewPrompt(r.n, r.failed) : reviewPrompt(r.n, r.failed);
+  return isPreset(job) ? presetReviewPrompt(r.n, r.failed) : reviewPrompt(r.n, r.failed, r.notes);
 }
 
 export const isPreset = (job: Pick<JobState, "kind">) => job.kind === "preset" || job.kind === "preset_change";
@@ -253,12 +260,37 @@ function describe(r: Round) {
 /** The bodies a preset version can build. Versions from before animals do not say. */
 export const bodiesOf = (presetDir: string): string[] => JSON.parse(readFileSync(join(presetDir, "preset.json"), "utf8")).bodies ?? ["humanoid"];
 
+/** Warnings that Claude hears about. */
+const NOTED = new Set(["triangles_used"]);
+
+/** Choices the build itself cannot check. An animal holds nothing, whatever was chosen. */
+export function wishProblems(o: Options | undefined, r: Report): { id: string; detail: string }[] {
+  if (!o || r.meta?.body === "quadruped") return [];
+  const has = r.meta?.gear?.includes("shield") ?? false;
+  return [
+    ...(o.weapon && r.meta.weapon_type !== o.weapon ? [{ id: "weapon", detail: `the user chose weapon_type "${o.weapon}", but it is "${r.meta.weapon_type}"` }] : []),
+    ...(o.shield !== undefined && has !== o.shield ? [{ id: "shield", detail: o.shield ? "the user chose a shield, but there is none" : "the user chose no shield, but there is one" }] : []),
+  ];
+}
+
+/** The preset with the owner's numbers in it, so that also a preset with older build code follows them. */
+export function tunePreset(presetDir: string, to: string, triangles?: number, motion?: Partial<Motion>) {
+  rmSync(to, { recursive: true, force: true });
+  if (!triangles && !motion) return presetDir;
+  cpSync(presetDir, to, { recursive: true, filter: (f) => !["samples", "images", "__pycache__"].includes(basename(f)) });
+  const file = join(to, "preset.json"), p = JSON.parse(readFileSync(file, "utf8"));
+  writeFileSync(file, JSON.stringify({ ...p, ...(triangles ? { triangle_budget: triangles, triangle_target: triangles } : {}), motion: { ...p.motion, ...motion } }, null, 2));
+  return to;
+}
+
 /** The job folder, with copies of what Claude reads. The build never uses these copies. */
-function prepare(dir: string, presetDir: string) {
+function prepare(dir: string, presetDir: string, triangles?: number) {
   const reference = join(dir, "reference");
   mkdirSync(join(reference, "agine"), { recursive: true });
   const animals = bodiesOf(presetDir).includes("quadruped") ? ["QUADRUPED.md", "animal.py"] : [];
   for (const f of ["GUIDE.md", "example.py", "parts.py", ...animals]) cpSync(join(presetDir, f), join(reference, f));
+  if (triangles) for (const f of ["GUIDE.md", "QUADRUPED.md"].map((f) => join(reference, f)).filter(existsSync))
+    writeFileSync(f, readFileSync(f, "utf8").replace(/At most [\d,]+ triangles/, `At most ${triangles.toLocaleString("en-US")} triangles`));
   for (const f of ["mesh.py", "palette.py", "rig.py"]) cpSync(join(KIT, "agine", f), join(reference, "agine", f));
 }
 

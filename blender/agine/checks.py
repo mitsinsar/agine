@@ -10,6 +10,7 @@ from .palette import SHADES
 
 CM = 100
 FLOOR, SLIDE, REACH, DEPTH, GAP, CLOTH, GEAR_FLOOR = .5, 3.0, .1, 1.0, .5, .5, 3.0
+USED = .7           # share of the chosen triangles
 SAMPLE = .02
 EXEMPT = {"weapon": {"hand.R"}, "shield": {"hand.L", "forearm.L"}}
 WRIST = .20         # a handle may touch the holding forearm this close to the grip
@@ -279,7 +280,12 @@ def _palette(c, palette):
                     break
     return _result("palette", bad == 0, bad, 0, "faces", f"{bad} faces use a color outside the palette" if bad else "all colors come from the palette")
 
-def run_checks(scene, budget, palette):
+def triangles_used(tris, target):
+    """Far fewer triangles than chosen is worth a word, but no failure: padding a simple shape helps nobody."""
+    share = tris / target
+    return _result("triangles_used", share >= USED, share, USED, "share", f"only {tris} of the {target} triangles the user chose are used", warn_only=True)
+
+def run_checks(scene, budget, palette, target=None):
     c = Character(scene)
     unweighted = int((c.weights.sum(1) < .99).sum())
     tris = sum(len(o.data.loop_triangles) for o in (c.body, *c.gear.values()))
@@ -295,4 +301,4 @@ def run_checks(scene, budget, palette):
         _palette(c, palette),
         _result("triangles", tris <= budget, tris, budget, "triangles", f"{tris} of {budget} triangles"),
         _result("clips", not wrong, len(wrong), 0, "clips", f"missing or wrong length: {', '.join(wrong)}" if wrong else f"all {len(clips)} clips are present"),
-    ]
+    ] + ([triangles_used(tris, target)] if target else [])

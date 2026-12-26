@@ -35,6 +35,16 @@ def delete_run(): rig().animation_data.nla_tracks.remove(rig().animation_data.nl
 
 HELD = 'def weapon(m): m.loft([(-.1, .02, .02), (.8, .02, .02)], "wood", "weapon", sides=6, M=R(90, "X"))\n'
 
+class TargetTest(JobCase):
+    def test_too_few_triangles_for_the_chosen_number_is_a_warning(self):
+        self.build(EXAMPLE)
+        scene = bpy.context.scene
+        def used(target): return next((c for c in checks.run_checks(scene, 20000, P["palette"], target) if c["id"] == "triangles_used"), None)
+        self.assertIsNone(used(None))
+        few, enough = used(20000), used(4000)
+        self.assertEqual((few["ok"], few["warn_only"], enough["ok"]), (False, True, True))
+        self.assertIn("20000", few["detail"])
+
 class InsideTest(unittest.TestCase):
     def test_depth_near_sharp_corners(self):
         # a thin wedge: beside its tip the nearest face can point either way

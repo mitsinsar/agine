@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { bodiesOf, continueJob, createChange, createJob, createPresetChange, createPresetJob, isPreset, jobDir, passed, saveJob, type Image, type JobState, type Tools } from "./job.ts";
 import type { Library } from "./library.ts";
 import { presetSources } from "./preset-build.ts";
+import type { Options } from "./options.ts";
 import { slugOf, type Presets } from "./presets.ts";
 
 const ENDED = new Set(["done", "done_with_problems"]);
@@ -55,20 +56,21 @@ export class Queue {
   /** Why nothing is running although jobs are waiting. */
   get held() { return [...this.jobs.values()].find((j) => j.status === "paused")?.message; }
 
-  create(o: { preset: string; description: string; images?: Image[]; body?: string; requestId?: string }) {
+  create(o: { preset: string; description: string; images?: Image[]; body?: string; triangles?: number; options?: Options; requestId?: string }) {
     const p = this.presets.latest(o.preset), presetDir = this.presets.dir(p.slug, p.version);
     checkBody(o.body, bodiesOf(presetDir));
     return this.repeated(o.requestId) ?? this.add(createJob({ ...o, home: this.home, presetDir }));
   }
 
-  change(o: { model: string; version: number; request: string; images?: Image[]; requestId?: string }) {
+  change(o: { model: string; version: number; request: string; images?: Image[]; triangles?: number; requestId?: string }) {
     const again = this.repeated(o.requestId);
     if (again) return again;
-    const m = this.library.get(o.model);
-    if (!m.versions.some((v) => v.n === o.version)) throw new Error(`There is no version ${o.version}.`);
+    const m = this.library.get(o.model), v = m.versions.find((v) => v.n === o.version);
+    if (!v) throw new Error(`There is no version ${o.version}.`);
     if ([...this.jobs.values()].some((j) => j.modelId === m.id)) throw new Error("A change to this model is already in progress. Finish or cancel it first.");
     const script = readFileSync(join(this.library.versionDir(m.id, o.version), "character.py"), "utf8");
-    return this.add(createChange({ ...o, home: this.home, presetDir: this.presets.dir(m.preset, m.presetVersion), preset: m.preset, script, model: m }));
+    const request = o.request.trim() || !o.triangles ? o.request : `Use about ${o.triangles.toLocaleString("en-US")} triangles.`;
+    return this.add(createChange({ ...o, request, triangles: o.triangles ?? v.target, options: v.options, home: this.home, presetDir: this.presets.dir(m.preset, m.presetVersion), preset: m.preset, script, model: m }));
   }
 
   createPreset(o: { name: string; description: string; images?: Image[]; requestId?: string }) {
