@@ -3,7 +3,7 @@ import type { Model, Version } from "../src/library.ts";
 import { clampTriangles } from "../src/options.ts";
 import { Painter, usePainting } from "./colors.tsx";
 import { refreshNow, send, type Job, type State } from "./api.ts";
-import { Confirm, count as number, Facet, Icon, Images, jobModel, JobStatus, jobPicture, nameSize, plainImages, Room, roomStyle, Select, useAction } from "./parts.tsx";
+import { Confirm, count as number, Facet, Icon, Images, jobLive, jobModel, JobStatus, jobPicture, nameSize, plainImages, Select, useAction } from "./parts.tsx";
 import { MAKING, roomColors } from "./rooms.ts";
 import { describeOptions } from "./options.tsx";
 import { Stage } from "./stage.tsx";
@@ -22,12 +22,18 @@ export function ModelPage({ state, id }: { state: State; id: string }) {
 
 /** A model or a preset that is still being built: its newest build with every edge, and what is happening. */
 export function Making({ job, held, name }: { job: Job; held?: string; name: string }) {
-  const model = jobModel(job), picture = jobPicture(job);
+  const built = jobModel(job), live = jobLive(job), picture = built ? undefined : jobPicture(job), seen = useRef({ built, live: built ? live : undefined });
+  // the half-finished model belongs to the build that comes next, so it gives way when that one is there
+  if (seen.current.built !== built) seen.current = { built, live };
+  const growing = !!live && live !== seen.current.live && (!built || job.step === "improving" || job.step === "building"), model = growing ? live : built;
   return (
     <div className="model">
-      {model ? <Stage name="The latest build" src={[model]} color={MAKING} edges><h1 className="name long">{name}</h1></Stage>
-        : <div className="stage" style={roomStyle(MAKING)}><Room color={MAKING} />{picture && <img className="reference" src={picture} alt="Your reference" />}<div className="wall"><h1 className="name long">{name}</h1></div></div>}
-      <div className="side"><section className="big"><h2>{job.status === "running" ? "Building" : "Build"}</h2><JobStatus job={job} held={held} /></section></div>
+      <Stage name={growing ? "The model so far" : built ? "The latest build" : "Loose triangles where the model will stand"} src={model ? [model] : []} color={MAKING} edges growth={{ kind: job.body, phase: job.step, running: job.status === "running", growing }}>
+        <h1 className={name.length > 80 ? "name long longer" : "name long"}>{name}</h1>
+        {picture && <img className="reference" src={picture} alt="Your reference" />}
+      </Stage>
+      <div className="side"><section className="big"><h2>Progress</h2><JobStatus job={job} held={held} list /></section>
+        {name.length > 140 && <section><h2>Description</h2><p>{name}</p></section>}</div>
     </div>
   );
 }

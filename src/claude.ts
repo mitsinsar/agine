@@ -1,4 +1,5 @@
 import { draftReader, type OnDraft, type StreamEvent } from "./draft.ts";
+import type { Work } from "./phases.ts";
 import { runProcess, type Finished } from "./process.ts";
 
 export type ClaudeProblem = "missing" | "signed_out" | "usage_limit" | "no_session" | "failed";
@@ -6,7 +7,9 @@ export class ClaudeError extends Error {
   problem: ClaudeProblem;
   constructor(problem: ClaudeProblem, message: string) { super(message); this.problem = problem; }
 }
-export type ClaudeOptions = { cwd: string; prompt: string; sessionId?: string; signal?: AbortSignal; onText?: (text: string) => void; quietMs?: number;
+export type ClaudeOptions = { cwd: string; prompt: string; sessionId?: string; signal?: AbortSignal; quietMs?: number;
+  /** What kind of work goes on, told when it changes. Never Claude's own words. */
+  onWork?: (work: Work) => void; thoughtMs?: number;
   /** Called before a turn is started again, to put half-made edits back. */
   onRestart?: () => void;
   /** Hears about a file while it is being written. */
@@ -17,10 +20,12 @@ export type ClaudeAnswer = { sessionId: string; text: string; costUsd: number };
 
 type Event = {
   type?: string; error?: string; is_error?: boolean; result?: string; session_id?: string; total_cost_usd?: number;
-  message?: { content?: { type: string; text?: string }[] }; event?: StreamEvent;
+  event?: StreamEvent;
 };
 
 const QUIET_MS = 4 * 60_000;             // it reports every few seconds, also while it thinks
+const THOUGHT_MS = 3000;                 // before it reads, it often thinks for a moment, which is not worth telling
+const WORK: Record<string, Work> = { Read: "reading", Write: "writing", Edit: "writing" };
 
 /** One turn of Claude Code. It can only read and write files inside cwd. A turn whose connection dies is started again once. */
 export async function runClaude(o: ClaudeOptions): Promise<ClaudeAnswer> {
@@ -38,17 +43,21 @@ async function turn(o: ClaudeOptions): Promise<ClaudeAnswer | undefined> {
   const args = ["-p", "--restricted", "--strict-mcp-config", "--tools", "Read,Write,Edit", "--permission-mode", "acceptEdits",
     "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--model", process.env.AGINE_MODEL ?? "opus"];
   if (o.sessionId) args.push("--resume", o.sessionId);
-  let result: Event | undefined, error: string | undefined;
+  let result: Event | undefined, error: string | undefined, told: Work | undefined, thinks: number | undefined;
+  const tell = (work?: Work) => { if (work && work !== told) o.onWork?.(told = work); };
+  const follow = ({ type, content_block: block }: NonNullable<Event["event"]>) => {
+    if (type === "content_block_start") { thinks = block?.type === "thinking" ? Date.now() : undefined; if (block?.type === "tool_use") tell(WORK[block.name ?? ""]); }
+    if (type === "content_block_stop") thinks = undefined;
+  };
   const draft = o.onDraft && draftReader(o.onDraft);
   const onLine = (line: string) => {
     let e: Event;
     try { e = JSON.parse(line); } catch { return; }
     if (e.type === "stream_event") draft?.(e.event);
     if (e.type === "result") result = e;                    // other events may still follow
-    if (e.type === "assistant") {
-      error = e.error ?? error;
-      if (!e.error) for (const c of e.message?.content ?? []) if (c.type === "text" && c.text?.trim()) o.onText?.(c.text.trim());
-    }
+    if (e.type === "assistant") error = e.error ?? error;
+    if (thinks !== undefined && Date.now() - thinks >= (o.thoughtMs ?? THOUGHT_MS)) tell("thinking");
+    if (e.type === "stream_event" && e.event) follow(e.event);
   };
   let done: Finished;
   try {

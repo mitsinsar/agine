@@ -7,6 +7,7 @@ import type { Library, Model } from "./library.ts";
 import type { LiveView } from "./live.ts";
 import { presetSources } from "./preset-build.ts";
 import { isItemKind, type Options, type PresetOptions } from "./options.ts";
+import type { Phase } from "./phases.ts";
 import { slugOf, type Presets } from "./presets.ts";
 
 type Lane = "claude" | "quick";
@@ -22,7 +23,7 @@ export class Queue {
   private presets: Presets;
   private tools: Partial<Tools>;
   private jobs = new Map<string, JobState>();
-  private steps = new Map<string, { text: string; since: number }>();
+  private steps = new Map<string, { step?: Phase; /** When this phase began. */ stepSince?: number; /** When the job began, moved so that the time it waited in between does not count. */ began: number }>();
   private lives = new Map<string, LiveView>();
   private listeners = new Set<() => void>();
   private running: Partial<Record<Lane, { id: string; stop: AbortController; done: Promise<void> }>> = {};
@@ -58,7 +59,7 @@ export class Queue {
   private changed() { for (const l of this.listeners) l(); }
 
   /** Everything that is not finished, oldest first, with what is happening right now. */
-  list() { return [...this.jobs.values()].sort((a, b) => a.created.localeCompare(b.created)).map((j) => ({ ...j, step: this.steps.get(j.id)?.text, stepSince: this.steps.get(j.id)?.since, live: this.lives.get(j.id)?.n })); }
+  list() { return [...this.jobs.values()].sort((a, b) => a.created.localeCompare(b.created)).map((j) => ({ ...j, ...this.steps.get(j.id), live: this.lives.get(j.id)?.n })); }
   get(id: string) { return this.jobs.get(id); }
   /** The newest look at what a running job is still writing, as a GLB. */
   live(id: string) { return this.lives.get(id)?.glb; }
@@ -225,7 +226,7 @@ export class Queue {
     if (!this.open || this.running[lane] || (lane === "claude" && this.held)) return;
     const waiting = this.list().filter((j) => j.status === "queued" && laneOf(j) === lane), job = waiting.find((j) => j.resume) ?? waiting[0];
     if (!job) return;
-    const { step: _, live: __, ...state } = job, stop = new AbortController();
+    const state = this.jobs.get(job.id)!, stop = new AbortController();
     this.jobs.set(job.id, { ...state, status: "running" });
     this.running[lane] = { id: job.id, stop, done: this.run(state, stop.signal) };
     this.changed();
@@ -233,10 +234,12 @@ export class Queue {
 
   private async run(state: JobState, signal: AbortSignal) {
     let end: JobState;
+    const began = Date.now() - state.seconds * 1000;
+    this.steps.set(state.id, { began });
     try {
       end = await continueJob(state, {
         home: this.home, presetDir: isPreset(state) ? this.presets.dir("xyz", 1) : this.presets.dir(state.preset, state.presetVersion), signal,
-        onStep: (s) => { this.steps.set(state.id, { text: s, since: Date.now() }); this.changed(); },
+        onStep: (s) => { this.steps.set(state.id, { step: s, stepSince: Date.now(), began }); this.changed(); },
         onSave: (j) => { this.jobs.set(j.id, structuredClone(j)); },
         onLive: (v) => { if (v) this.lives.set(state.id, v); else this.lives.delete(state.id); this.changed(); },
       }, this.tools);

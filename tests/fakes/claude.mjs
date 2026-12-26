@@ -26,6 +26,19 @@ switch (process.env.FAKE_CLAUDE) {
   case "silent": process.exit(1); break;
   case "stall_once": if (readFileSync(process.env.FAKE_LOG, "utf8").trim().split("\n").length === 1) await new Promise((r) => setTimeout(r, 60_000)); result({}); break;
   case "slow": for (let i = 0; i < 6; i++) { await new Promise((r) => setTimeout(r, 200)); say({ type: "system", subtype: "thinking_tokens" }); } result({}); break;
+  case "work": {
+    // what the real CLI sends: a short thought, reading, a long thought, words, the file, a change to it
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), event = (event) => say({ type: "stream_event", event, session_id: "s-1" });
+    const start = (content_block) => event({ type: "content_block_start", index: 0, content_block });
+    const think = async (ms) => { start({ type: "thinking", thinking: "" }); for (let i = 0; i < ms / 50; i++) { await wait(50); say({ type: "system", subtype: "thinking_tokens", estimated_tokens: 50 * i }); } event({ type: "content_block_stop", index: 0 }); };
+    await think(50);
+    start({ type: "text", text: "" }); event({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "I will read the guide first." } });
+    start({ type: "tool_use", name: "Read", input: {} }); start({ type: "tool_use", name: "Read", input: {} });
+    await think(500);
+    say({ type: "assistant", message: { content: [{ type: "text", text: "Writing the character now." }] } });
+    start({ type: "tool_use", name: "Write", input: {} }); start({ type: "tool_use", name: "Edit", input: {} });
+    result({}); break;
+  }
   case "hang": await new Promise((r) => setTimeout(r, 60_000)); break;
   case "writes": {                                         // the shapes of the real events, with the input cut in awkward places
     const event = (e) => say({ type: "stream_event", event: e, session_id: "s-1", parent_tool_use_id: null }), json = JSON.stringify({ file_path: "/job/character.py", content: 'a = "\\n"\nb = "🔨"\n' });

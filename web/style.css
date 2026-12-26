@@ -129,14 +129,37 @@ main > * { min-width: 0; }
 .builds svg { width: 11px; height: 10px; fill: var(--line); }
 .builds svg.on { fill: var(--accent); }
 .job { display: grid; gap: 12px; }
-.job .step { font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
-.big .builds, .preset .builds { gap: 8px; }
-.big .builds svg, .preset .builds svg { width: 44px; height: 40px; }
+.job .step { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
+.job .step:has(> .hidden) { display: contents; }
+.clock { font-weight: 400; font-variant-numeric: tabular-nums; color: var(--mute); }
+.folding { width: 17px; height: 15px; flex: none; fill: var(--accent); }
+.folding path { animation: fold 2.4s var(--ease) infinite; }
+.folding path:nth-child(3) { animation-delay: .3s; }
+.folding path:nth-child(4) { animation-delay: .6s; }
+.folding path:nth-child(1) { animation-delay: .9s; }
+@keyframes fold { 0%, 85%, 100% { opacity: .22; } 25%, 60% { opacity: 1; } }
+.phases { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; font-size: 17px; }
+.phases li { display: grid; grid-template-columns: 24px 1fr auto; align-items: center; gap: 0 12px; color: var(--mute); }
+.phases li > svg { justify-self: center; }
+.phases .facet { width: 13px; height: 12px; }
+.phases .done { color: var(--soft); }
+.phases .done .facet { fill: var(--mute); }
+.phases .next .facet { fill: none; stroke: var(--mute); overflow: visible; }
+.phases .now { color: var(--text); font-size: 28px; line-height: 34px; font-weight: 600; margin: 4px 0; }
+.phases .now .folding { width: 24px; height: 21px; }
+.phases .now .clock { font-size: 17px; }
+.phases small { grid-column: 2 / -1; font-size: 15px; line-height: 22px; font-weight: 400; color: var(--soft); }
+.tally { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 6px; color: var(--soft); }
+.tally .total { margin-left: auto; }
+.tally .clock { color: inherit; }
+.preset .builds { gap: 8px; }
+.preset .builds svg { width: 44px; height: 40px; }
 .tile .job { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; }
 .tile .job > * { grid-column: 1 / -1; }
 .tile .job .builds { grid-area: 1 / 2; margin-top: 7px; }
 .tile .job .step { grid-area: 1 / 1; font-size: 15px; font-weight: 400; }
 .tile .job .step.on { color: var(--accent); }
+.loose { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .tile .job > .last { display: none; }
 .tile .job > .row { margin-top: 6px; gap: 6px; }
 .tile .job > .row button { min-height: 36px; padding: 0 12px; border-radius: 9px; font-size: 14px; }
@@ -147,6 +170,9 @@ main > * { min-width: 0; }
 .stage canvas:active { cursor: grabbing; }
 .stage canvas:focus-visible { outline-offset: -4px; outline-color: var(--ink); }
 .wall { position: absolute; left: 40px; top: 36px; width: 46cqw; display: grid; gap: 12px; justify-items: start; font-size: 17px; font-weight: 500; pointer-events: none; }
+.making .wall { z-index: 1; width: 34cqw; }
+.making .wall .longer { font-size: 26px; line-height: 1.12; }
+.making .wall .name { display: -webkit-box; -webkit-line-clamp: 7; -webkit-box-orient: vertical; overflow: hidden; }
 .wall button, .wall form { pointer-events: auto; }
 .wall:has(.count-line, form) { z-index: 1; }
 .name { font-size: calc(min(108px, 46cqw / (.56 * var(--longest, 7))) / max(1, var(--much, 1))); line-height: .92; }
@@ -174,7 +200,7 @@ main > * { min-width: 0; }
 .dock select, .dock select:hover { background: var(--glass); color: #fff; padding-left: 14px; }
 .dock .select .icon { color: #fff; }
 .stage .note { position: absolute; left: 40px; right: 40px; top: 50%; width: fit-content; margin: 0 auto; padding: 12px 16px; border-radius: 10px; background: var(--panel); }
-.reference { position: absolute; left: 50%; top: 50%; max-width: 60%; max-height: 60%; translate: -50% -50%; border-radius: 14px; }
+.reference { max-width: min(180px, 100%); max-height: 180px; border-radius: 10px; }
 
 .model { display: grid; grid-template-columns: minmax(0, 1fr) 440px; }
 .model .stage { border-radius: 0 18px 0 0; }
@@ -389,9 +415,11 @@ dialog::backdrop { background: #0008; }
   .side { padding: 24px var(--edge) 40px; }
   .wall { left: 20px; top: 24px; width: calc(100cqw - 40px); gap: 6px; font-size: 16px; }
   .name { font-size: calc(min(64px, 90cqw / (.56 * var(--longest, 7))) / max(1, var(--much, 1))); }
+  .model .stage.making { height: max(520px, 64vh); min-height: 0; }
   .name.huge { font-size: min(110px, 90cqw / (.56 * var(--longest, 7))); }
   .count-line.big { margin-top: 4px; font-size: 18px; }
   .dock { inset: auto 20px 20px; }
+  .reference { max-width: 96px; max-height: 96px; }
   .clips.cards { gap: 6px; flex-wrap: nowrap; overflow-x: auto; max-width: 100%; }
   .clips.cards button { flex: none; width: 76px; height: 104px; font-size: 14px; }
   .clips.cards .cutout { width: 60px; height: 64px; }
@@ -438,5 +466,10 @@ dialog::backdrop { background: #0008; }
   .cast span:nth-child(1) { right: 52%; bottom: 8%; height: 34%; }
   .cast span:nth-child(2) { right: 14%; bottom: 9%; height: 35%; }
   .cast span:nth-child(3) { right: 6%; bottom: 2%; height: 17%; }
+}
+@container (max-width: 600px) {
+  .making .wall { width: calc(100cqw - 40px); }
+  .making .wall .name { -webkit-line-clamp: 3; font-size: 30px; }
+  .making .wall .longer { -webkit-line-clamp: 4; font-size: 22px; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

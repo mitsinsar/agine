@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { Colors, Part } from "../src/colors.ts";
 import { ROLES } from "../src/demos.ts";
+import type { Gather, Mode } from "./gather.ts";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
 export type Slot = "weapon" | "shield";
@@ -11,7 +12,9 @@ export type Paint = { palette: Record<string, string>; colors: Colors; lit?: { p
 /** Where a figure stands on the canvas, in pixels. It may swing its arms past this. */
 export type Box = { x: number; y: number; w: number; h: number };
 export const VIEW = 20;
-const GEAR = new Set(["weapon", "shield"]), TILT = .16;
+/** How a model takes the place of what stands there: at once, or from the floor up. One that still grows never makes the camera come closer. */
+export type Arrival = { gently?: boolean; growing?: boolean };
+const GEAR = new Set(["weapon", "shield"]), TILT = .16, SWEEP = 1.1;
 
 /** One model with its light and its shadow. The page's viewer and the pictures in the library both draw these. */
 export class Figure {
@@ -20,6 +23,10 @@ export class Figure {
   root?: THREE.Object3D;
   size = { height: 1.8, width: 1.6 };
   turn = .5;
+  /** What the camera is set to. It follows the size slowly when a model arrives gently. */
+  view = { ...this.size };
+  private gather?: Gather; private mode: Mode = "scatter"; private growing = false; private spread = 1; private spreadTo = 1; private turnTo?: number;
+  private leaving?: THREE.Object3D; private sweep?: { at: number; from: number; top: number; keep: THREE.Plane; give: THREE.Plane };
   private floor: THREE.Mesh;
   private sun = new THREE.DirectionalLight("#fff4e4", 3);
   private mixer?: THREE.AnimationMixer;
@@ -42,10 +49,12 @@ export class Figure {
   }
 
   /** Returns the clips it found. A newer call wins over one that is still loading. */
-  async load(url: string) {
+  async load(url: string, { gently = false, growing = false }: Arrival = {}) {
     const ticket = ++this.wanted, gltf = await new GLTFLoader().loadAsync(url);
     if (ticket !== this.wanted || this.closed) { drop(gltf.scene); return; }
-    if (this.root) { this.scene.remove(this.root); drop(this.root); }
+    this.settle();
+    const old = this.root, was = this.size, more = growing && this.growing, first = !this.present, still = calm();
+    if (old) { if (gently && !more && !still) this.leaving = old; else { this.scene.remove(old); drop(old); } }
     this.root = gltf.scene;
     this.clips = gltf.animations;
     this.gear = [];
@@ -68,7 +77,7 @@ export class Figure {
     // characters swing their arms and weapons, so they get room; an item fills the view
     this.size = this.clips.length ? { height: Math.max(.6, box.max.y), width: Math.max(1.2, s.x, s.z) } : { height: Math.max(.05, box.max.y), width: Math.max(.05, across) };
     const long = this.clips.length > 0 && s.z > s.x * 1.5 && s.z > s.y;
-    if (long) this.turn = 1.05;                                                             // an animal shows its side
+    if (long && (first || !gently)) this.turn = 1.05; else if (long) this.turnTo = 1.05;                                                             // an animal shows its side
     // gear can stand out to one side only, so the reach is measured in the pose and turn you see first
     const idle = this.clips.find((c) => c.name === "idle");
     if (idle && !long) {
@@ -78,21 +87,29 @@ export class Figure {
       this.size.width = Math.max(this.size.width, 1.8 * Math.max(-seen.min.x, seen.max.x));   // slightly less than twice: there is some room beside the box
       this.mixer.stopAllAction(); this.root.rotation.y = 0; this.root.updateMatrixWorld(true);
     }
-    this.floor.scale.setScalar(long ? this.size.width * .46 : this.clips.length ? this.size.height * .34 : this.size.width * .56);
+    const least = growing ? old ? was : this.gather?.size : undefined, by = old ? 1 : this.gather?.size.share ?? 1;
+    // the first part of a half-finished one must not fill the whole view, and a new part must not make the others jump
+    if (least) this.size = { height: Math.max(this.size.height, least.height * by), width: Math.max(this.size.width, least.width * by) };
+    this.growing = growing;
+    this.spreadTo = long ? this.size.width * .46 : this.clips.length || (growing && this.size.height > this.size.width) ? this.size.height * .34 : this.size.width * .56;
+    if (first || !gently || still) { this.view = { ...this.size }; this.spread = this.spreadTo; }
+    this.floor.scale.setScalar(this.spread);
     this.floor.position.y = -.004 * Math.min(1, this.size.height);
     this.floor.visible = true;
-    const far = Math.max(this.size.height, this.size.width) * 1.5, cam = this.sun.shadow.camera;
-    this.sun.position.set(-.55 * far, 1.15 * far, 1.1 * far);
-    this.sun.target.position.set(0, this.size.height / 2, 0);
-    Object.assign(cam, { left: -far, right: far, top: far, bottom: -far, near: .01, far: far * 4 });
-    cam.updateProjectionMatrix();
-    this.sun.shadow.normalBias = far * .008;
+    this.light();
     this.scene.add(this.root);
     this.recolor(this.colors);
     this.repaint(this.painting);
     this.showEdges(this.edges);
     this.showGear(this.gearShown);
     this.play(this.clip);
+    if (this.gather && growing) this.gather.halo = true;
+    if (gently && !first && !more && !still) {
+      const alone = growing && !old;                            // it hides nothing, so there is no need to begin at the floor
+      this.sweep = { at: 0, from: alone ? box.min.y : 0, top: alone ? box.max.y * 1.02 : Math.max(this.size.height, was.height) * 1.06, keep: new THREE.Plane(new THREE.Vector3(0, -1, 0), 0), give: new THREE.Plane(new THREE.Vector3(0, 1, 0), 0) };
+      cut(this.root, this.sweep.keep);
+      if (this.leaving) cut(this.leaving, this.sweep.give);
+    } else if (!growing) this.scatter();
     void this.hold(this.wish).catch(() => {});             // the stage tells about it when the choice is made
     this.changed();
     return this.clips.map((c) => c.name);
@@ -133,7 +150,60 @@ export class Figure {
     const found = this.clips.find((c) => c.name === name);
     if (found) this.mixer?.clipAction(found).play();
   }
-  step(seconds: number) { this.mixer?.update(seconds); }
+  step(seconds: number) {
+    this.mixer?.update(seconds);
+    const by = 1 - Math.exp(-seconds * 3);
+    this.view.height += (this.size.height - this.view.height) * by;
+    this.view.width += (this.size.width - this.view.width) * by;
+    if (this.turnTo !== undefined) { this.turn += (this.turnTo - this.turn) * by; if (Math.abs(this.turnTo - this.turn) < .002) this.turnTo = undefined; }
+    this.floor.scale.setScalar(this.spread += (this.spreadTo - this.spread) * by);
+    this.gather?.set(this.mode);
+    this.gather?.step(seconds);
+    (this.floor.material as THREE.MeshBasicMaterial).opacity = .22 * (this.root ? 1 : this.gather?.floor ?? 1);
+    if (!this.sweep) return;
+    const s = this.sweep, share = Math.min(1, s.at += seconds / SWEEP), height = s.from + (s.top - s.from) * share * share * (3 - 2 * share);
+    s.keep.constant = height; s.give.constant = -height;
+    if (this.gather && !this.growing) {
+      if (this.gather.halo) { this.gather.halo = false; this.gather.gone = Infinity; } else if (this.gather.gone < height) this.gather.gone = height;
+    }
+    if (share === 1) { this.settle(); if (!this.growing) this.scatter(); }
+  }
+  /** Turning by hand wins over the turn that an arriving model asks for. */
+  rotate(by: number) { this.turnTo = undefined; this.turn += by; }
+  face() { for (const o of [this.root, this.leaving, this.gather?.mesh]) if (o) o.rotation.y = this.turn; }
+  /** There is something to draw. */
+  get present() { return !!(this.root ?? this.gather); }
+
+  /** Loose triangles stand here until there is a model. */
+  wait(gather: Gather) {
+    if (this.root || this.closed) { gather.close(); return; }
+    this.gather = gather;
+    const { height, width, long } = gather.size;
+    this.size = { height, width }; this.view = { ...this.size };
+    if (long) this.turn = 1.05;
+    this.floor.scale.setScalar(this.spread = this.spreadTo = this.size.height * .34);
+    this.floor.visible = true;
+    this.light();
+    this.scene.add(gather.mesh);
+  }
+  /** What the loose triangles do, now or once they are there. */
+  behave(mode: Mode) { this.mode = mode; }
+  private scatter() { this.gather?.close(); this.gather = undefined; }
+  /** Ends the change from one model to the next. */
+  private settle() {
+    if (!this.sweep) return;
+    this.sweep = undefined;
+    if (this.root) cut(this.root);
+    if (this.leaving) { this.scene.remove(this.leaving); drop(this.leaving); this.leaving = undefined; }
+  }
+  private light() {
+    const far = Math.max(this.size.height, this.size.width) * 1.5, cam = this.sun.shadow.camera;
+    this.sun.position.set(-.55 * far, 1.15 * far, 1.1 * far);
+    this.sun.target.position.set(0, this.size.height / 2, 0);
+    Object.assign(cam, { left: -far, right: far, top: far, bottom: -far, near: .01, far: far * 4 });
+    cam.updateProjectionMatrix();
+    this.sun.shadow.normalBias = far * .008;
+  }
   /** Stops at one moment of a clip, as a share of its length. */
   pose(name: string, share: number) {
     this.play(name);
@@ -216,6 +286,7 @@ export class Figure {
 
   close() {
     this.closed = true;
+    this.settle(); this.scatter();
     if (this.root) drop(this.root);
     this.paint?.dispose();
     this.sun.dispose();
@@ -228,6 +299,7 @@ export function makeRenderer(canvas?: HTMLCanvasElement) {
   r.shadowMap.enabled = true;
   r.shadowMap.type = THREE.PCFShadowMap;
   r.autoClear = false;
+  r.localClippingEnabled = true;                // for a model that arrives from the floor up
   r.setClearColor("#000000", 0);
   return r;
 }
@@ -253,10 +325,11 @@ export class Viewer {
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.figures = Array.from({ length: many }, () => new Figure());
     canvas.onpointerdown = (e) => { this.dragging = { x: e.clientX, figure: this.under(e.offsetX) }; canvas.setPointerCapture(e.pointerId); };
-    canvas.onpointermove = (e) => { if (this.dragging) { this.dragging.figure.turn += (e.clientX - this.dragging.x) * .01; this.dragging.x = e.clientX; } };
+    canvas.onpointermove = (e) => { if (this.dragging) { this.dragging.figure.rotate((e.clientX - this.dragging.x) * .01); this.dragging.x = e.clientX; } };
     canvas.onpointerup = canvas.onpointercancel = () => { this.dragging = undefined; };
     canvas.addEventListener("wheel", this.wheel, { passive: false });
-    canvas.onkeydown = (e) => { const by = { ArrowLeft: -.2, ArrowRight: .2 }[e.key]; if (by) { for (const f of this.figures) f.turn += by; e.preventDefault(); } };
+    canvas.onkeydown = (e) => { const by = { ArrowLeft: -.2, ArrowRight: .2 }[e.key]; if (by) { for (const f of this.figures) f.rotate(by); e.preventDefault(); } };
+    this.sight.observe(canvas);
     requestAnimationFrame(this.frame);
   }
 
@@ -264,25 +337,29 @@ export class Viewer {
     const boxes = this.layout(this.canvas.clientWidth, this.canvas.clientHeight), far = (b?: Box) => b ? Math.abs(b.x + b.w / 2 - x) : Infinity;
     return this.figures.reduce((a, f, i) => far(boxes[i]) < far(boxes[this.figures.indexOf(a)]) ? f : a);
   }
+  /** Draws only while the canvas is on the screen. */
+  private seen = true; private asleep = false;
+  private sight = new IntersectionObserver(([e]) => { this.seen = e!.isIntersecting; if (this.seen && this.asleep) { this.asleep = false; requestAnimationFrame(this.frame); } });
   private wheel = (e: WheelEvent) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); this.zoom = Math.min(1.6, Math.max(.35, this.zoom * Math.exp(e.deltaY * .004))); } };
 
   private frame = (time: number) => {
     if (this.stopped) return;
+    if (!this.seen) { this.asleep = true; return; }
     this.clock.update(time);
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
     if (w && h) {
       const ratio = this.renderer.getPixelRatio();
       if (this.canvas.width !== Math.floor(w * ratio) || this.canvas.height !== Math.floor(h * ratio)) this.renderer.setSize(w, h, false);
-      const by = Math.min(this.clock.getDelta(), .1), boxes = this.layout(w, h), drawn = this.figures.filter((f, i) => boxes[i] && f.root);
-      const most = { height: Math.max(...drawn.map((f) => f.size.height)), width: Math.max(...drawn.map((f) => f.size.width)) };
+      const by = Math.min(this.clock.getDelta(), .1), boxes = this.layout(w, h), drawn = this.figures.filter((f, i) => boxes[i] && f.present);
+      const most = { height: Math.max(...drawn.map((f) => f.view.height)), width: Math.max(...drawn.map((f) => f.view.width)) };
       wipe(this.renderer);
       this.figures.forEach((f, i) => {
         const box = boxes[i];
         f.step(by);                                               // also when hidden, so that both stay in step
-        if (!box || !f.root) return;
-        const { height, width } = this.together ? most : f.size;
+        if (!box || !f.present) return;
+        const { height, width } = this.together ? most : f.view;
         f.aim(box, { w, h }, new THREE.Vector3(0, height * .5, 0), height * 1.14 * this.zoom, width * 1.05 * this.zoom);
-        f.root.rotation.y = f.turn;
+        f.face();
         this.renderer.clearDepth();
         this.renderer.render(f.scene, f.camera);
       });
@@ -292,6 +369,7 @@ export class Viewer {
 
   close() {
     this.stopped = true;
+    this.sight.disconnect();
     this.canvas.removeEventListener("wheel", this.wheel);
     for (const f of this.figures) f.close();
     this.renderer.dispose();
@@ -312,6 +390,12 @@ function paletteOf(colors: string[]) {
 }
 
 const dim = (hex: string) => new THREE.Color(`#${hex}`).lerp(new THREE.Color("#8d929c"), .82).getHexString();
+
+export const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+/** Shows only one side of a plane. */
+function cut(root: THREE.Object3D, plane?: THREE.Plane) {
+  root.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m) { m.clippingPlanes = plane ? [plane] : null; m.clipShadows = !!plane; } });
+}
 
 /** Palette colors must not mix with their neighbors, and moving parts must not disappear at the edge of the picture. */
 function sharp(mesh: THREE.Mesh) {

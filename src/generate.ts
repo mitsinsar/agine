@@ -2,8 +2,9 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { requireBlender } from "./blender.ts";
-import { runJob, type Status } from "./job.ts";
+import { describe, runJob, type Status } from "./job.ts";
 import { home, ROOT } from "./paths.ts";
+import { PHASE_WORDS } from "./phases.ts";
 
 const ENDINGS: Record<Status, string> = {
   queued: "", canceled: "Canceled.", needs_body: "This character needs another body type.",
@@ -23,7 +24,12 @@ const stop = new AbortController(), start = Date.now();
 for (const s of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(s, () => stop.abort());
 const clock = () => { const s = Math.round((Date.now() - start) / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 
-const job = await runJob({ description, presetDir, home: home(), signal: stop.signal, onStep: (s) => console.log(`[${clock()}] ${s}`) });
+const say = (text: string) => console.log(`[${clock()}] ${text}`);
+let told = 0;
+const job = await runJob({
+  description, presetDir, home: home(), signal: stop.signal, onStep: (p) => say(PHASE_WORDS[p]),
+  onSave: (j) => { for (const r of j.rounds.slice(told)) say(describe(r)); told = j.rounds.length; },
+});
 const dir = join(home(), "jobs", job.id), round = job.rounds.find((r) => r.n === job.bestRound);
 console.log(`\n${ENDINGS[job.status]}${job.message ? ` ${job.message}` : ""}`);
 if (round) for (const f of round.failed) console.log(`- ${f.detail}`);

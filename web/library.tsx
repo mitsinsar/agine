@@ -3,8 +3,9 @@ import type { Model } from "../src/library.ts";
 import { isItemKind } from "../src/options.ts";
 import type { State } from "./api.ts";
 import { Cutout } from "./cutout.tsx";
-import { count, Facet, Icon, jobModel, JobStatus, jobPicture, Room, Select } from "./parts.tsx";
+import { count, Facet, Icon, jobLive, jobModel, JobStatus, jobPicture, Room, Select } from "./parts.tsx";
 import { MAKING, roomColors } from "./rooms.ts";
+import { Loose } from "./stage.tsx";
 import { KIND_NAMES, say, WEAPONS } from "./words.ts";
 
 const PLURAL: Record<string, string> = { humanoid: "Characters", quadruped: "Animals", weapon: "Weapons", shield: "Shields", item: "Items" };
@@ -49,7 +50,7 @@ export function LibraryPage({ state }: { state: State }) {
       {(making.length > 0 || living.length > 0) && <ul className="grid">
         {making.map((j) => (
           <li className="tile making" key={j.id}>
-            <a href={`#/model/${j.id}`}><span className="picture"><Room color={MAKING} />{jobModel(j) ? <Cutout src={jobModel(j)!} edges w={328} h={380} instead={jobPicture(j)} /> : jobPicture(j) && <img className="plain" src={jobPicture(j)} alt="" />}</span>
+            <a href={`#/model/${j.id}`}><span className="picture"><Room color={MAKING} />{jobModel(j) ?? jobLive(j) ? <Cutout src={(jobModel(j) ?? jobLive(j))!} edges w={328} h={380} instead={jobPicture(j)} /> : jobPicture(j) ? <img className="plain" src={jobPicture(j)} alt="" /> : j.status === "running" && <Loose kind={j.body} phase={j.step} running />}</span>
               <strong>{j.description || "From images"}</strong></a>
             <JobStatus job={j} held={state.held} />
           </li>

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { PHASE_WORDS, phaseList, type Phase } from "../src/phases.ts";
 import { send, shrink, type Job } from "./api.ts";
 import { ink, tones } from "./rooms.ts";
 import { BODIES, say } from "./words.ts";
@@ -109,29 +110,61 @@ export function jobModel(job: Job) {
   const n = job.rounds.findLast((r) => !r.error)?.n;
   return n ? `/files/jobs/${job.id}/character.glb?${n}` : undefined;
 }
+/** What Claude has written so far, in 3D, before it is built. */
+export const jobLive = (job: Job) => job.live === undefined ? undefined : `/files/jobs/${job.id}/live.glb?${job.live}`;
+/** Which build the work is for: while one is looked at, no new one has begun. */
+function buildsOf(job: Job) {
+  const most = job.maxBuilds ?? 6;
+  return { most, now: Math.min(most, job.rounds.length + (job.status === "running" && (job.step !== "checking" || !job.rounds.length) ? 1 : 0)) };
+}
 /** One triangle for each build it may use. */
 export function Builds({ job }: { job: Job }) {
-  const most = job.maxBuilds ?? 6, now = Math.min(most, job.rounds.length + (job.status === "running" ? 1 : 0));
+  const { most, now } = buildsOf(job);
   return <span className="builds" role="img" aria-label={`Build ${now} of at most ${most}`}>{Array.from({ length: most }, (_, i) => <svg key={i} className={i < now ? "on" : ""} viewBox="0 0 11 10"><path d="M5.5 0 11 10H0z" /></svg>)}</span>;
 }
 
-/** Appears after a minute, so a long step does not look stuck. */
-function Elapsed({ since }: { since?: number }) {
+/** Minutes and seconds since a moment, so a long phase does not look stuck. */
+function Clock({ since }: { since: number }) {
   const [now, setNow] = useState(Date.now);
-  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 10_000); return () => clearInterval(t); }, []);
-  const minutes = since ? Math.floor((now - since) / 60_000) : 0;
-  return minutes > 0 && <>, {minutes} {minutes === 1 ? "minute" : "minutes"}</>;
+  useEffect(() => { setNow(Date.now()); const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, [since]);
+  const s = Math.max(0, Math.floor((now - since) / 1000));
+  return <span className="clock">{Math.floor(s / 60)}:{String(s % 60).padStart(2, "0")}</span>;
+}
+
+/** A small triangle that folds open again and again. */
+const Folding = () => <svg className="folding" viewBox="0 0 24 21" aria-hidden><path d="M12 0 18 10.5H6z" /><path d="M6 10.5h12L12 21z" /><path d="M6 10.5 12 21H0z" /><path d="M18 10.5 24 21H12z" /></svg>;
+
+const ABOUT: Partial<Record<Phase, string>> = {
+  reading: "Your words, the style and an example", thinking: "How it should look. This can take a few minutes", writing: "One part after the other", building: "Blender puts it together and measures it", checking: "Looking at the result from all sides", improving: "Changing what is not right yet",
+};
+/** What is done, what goes on and what comes. */
+function Phases({ job }: { job: Job }) {
+  return (
+    <ol className="phases">
+      {phaseList(job.step, job.rounds.length).map(({ phase, state }) => (
+        <li key={phase} className={state} aria-current={state === "now" ? "step" : undefined}>
+          {state === "now" ? <Folding /> : <Facet />}
+          <span>{PHASE_WORDS[phase]}{state === "done" && <span className="hidden">, done</span>}{state === "next" && phase === "improving" && ", if needed"}{state === "next" && phase === "building" && job.rounds.length > 0 && " again"}</span>
+          {state === "now" && job.stepSince && <Clock since={job.stepSince} />}
+          {state === "now" && <small>{ABOUT[phase]}</small>}
+        </li>
+      ))}
+    </ol>
+  );
 }
 
 /** What a job is doing, and the buttons that make sense right now. */
-export function JobStatus({ job, held }: { job: Job; held?: string }) {
+export function JobStatus({ job, held, list }: { job: Job; held?: string; /** Shows every phase, not only the one that goes on. */ list?: boolean }) {
   const { busy, error, run } = useAction(), go = (body = {}) => run(() => send("POST", `/api/jobs/${job.id}/continue`, body));
   const [asking, setAsking] = useState(false), end = () => send("DELETE", `/api/jobs/${job.id}`), word = job.status === "running" || job.status === "queued" ? "Cancel" : "Remove";
-  const running = job.status === "running", last = job.rounds.at(-1);
+  const running = job.status === "running", last = job.rounds.at(-1), builds = buildsOf(job), now = running && job.step ? PHASE_WORDS[job.step] : running ? "Starting" : WORDS[job.status];
   return (
     <div className="job">
-      <Builds job={job} />
-      <p className={running ? "step on" : "step"} aria-live="polite">{running ? job.step ?? "Starting" : WORDS[job.status]}{running && <Elapsed since={job.stepSince} />}</p>
+      {!list && <Builds job={job} />}
+      {/* only the word is read out, not the clock */}
+      <p className={running ? "step on" : "step"}>{running && !list && <Folding />}<span aria-live="polite" className={list && running ? "hidden" : undefined}>{now}</span>{running && !list && job.stepSince && <Clock since={job.stepSince} />}</p>
+      {list && running && <Phases job={job} />}
+      {list && <p className="tally"><Builds job={job} /><span aria-hidden>{builds.now ? `Build ${builds.now} of at most ${builds.most}` : "No build yet"}</span>{running && job.began && <span className="total"><Clock since={job.began} /> in total</span>}</p>}
       {job.message && <p>{job.message}</p>}
       {job.status === "queued" && held && <p className="hint">Another job is paused. Continue or cancel that one first.</p>}
       {running && last && <p className="hint last">{last.error ? "The last one did not build." : last.failed.length ? `Last build: ${last.failed.length} ${last.failed.length === 1 ? "problem" : "problems"} to fix.` : "The last build passed every check."}</p>}

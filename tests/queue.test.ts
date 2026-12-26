@@ -147,9 +147,23 @@ test("a running job says what it is doing and since when", async () => {
   const queue = open(), started = Date.now(), { id } = queue.create({ preset: "xyz", description: "hang" });
   for (let i = 0; i < 100 && !queue.list()[0]?.step; i++) await new Promise((r) => setTimeout(r, 5));
   const job = queue.list().find((j) => j.id === id)!;
-  expect(job.step).toMatch(/designing/);
+  expect(job.step).toBe("reading");
   expect(job.stepSince).toBeGreaterThanOrEqual(started);
+  expect(job.began).toBeGreaterThanOrEqual(started);
   await queue.cancel(id);
+});
+
+test("the time of a job counts what it did before it was continued, and its phase starts at zero", async () => {
+  const q = new Queue(home, library, presets, { claude, build: fakeBuild }), job = add(q, "hang");
+  saveJob(home, { ...job, status: "interrupted", seconds: 600 });
+  const again = open(), now = Date.now();
+  again.continue(job.id);
+  await until(() => !!again.list()[0]?.step);
+  const j = again.list()[0]!;
+  expect(now - j.began!).toBeGreaterThan(599_000);
+  expect(now - j.stepSince!).toBeLessThan(5000);
+  await again.cancel(job.id);
+  expect(JSON.parse(readFileSync(join(home, "jobs", job.id, "job.json"), "utf8"))).not.toHaveProperty("began");
 });
 
 test("the only version of a model cannot be discarded while a change waits, so no hidden job holds the queue", async () => {

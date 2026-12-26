@@ -6,6 +6,7 @@ import type { BuildOptions, BuildResult, Report } from "../src/blender.ts";
 import { ClaudeError, type ClaudeOptions } from "../src/claude.ts";
 import { continueJob, createChange, createJob, runJob, type JobState } from "../src/job.ts";
 import { ROOT } from "../src/paths.ts";
+import { nextPhase, phaseList } from "../src/phases.ts";
 
 const presetDir = join(ROOT, "presets/xyz");
 let home: string;
@@ -58,6 +59,40 @@ test("passes the first time, then Claude looks and is satisfied", async () => {
   expect(t.prompts[1]!.prompt).toContain("rounds/1/motion.png");
   expect(readdirSync(join(home, "jobs", s.id)).sort()).toEqual(["character.py", "job.json", "reference", "rounds"]);
   for (const f of ["GUIDE.md", "example.py", "parts.py", "agine/mesh.py"]) expect(existsSync(join(home, "jobs", s.id, "reference", f))).toBe(true);
+});
+
+/** A turn that does these things and writes a new character.py. */
+const works = (...all: ("reading" | "thinking" | "writing")[]): Turn => (o) => { for (const w of all) o.onWork!(w); writeFileSync(join(o.cwd, "character.py"), `# ${Math.random()}`); };
+
+test("each phase is told once, as it starts", async () => {
+  const t = setup([works("reading", "thinking", "reading", "writing", "thinking", "writing"), works("reading", "thinking", "writing"), false], [built("a"), built()]);
+  await t.job();
+  expect(t.steps).toEqual(["reading", "thinking", "writing", "building", "checking", "improving", "building", "checking"]);
+});
+
+test("being asked again does not go back to reading, and a restarted turn does", async () => {
+  const again = setup([(o) => o.onWork!("thinking"), works("reading", "writing"), false], [built()]);
+  await again.job();
+  expect(again.steps).toEqual(["reading", "thinking", "writing", "building", "checking"]);
+  const lost = setup([(o) => { o.onWork!("writing"); o.onRestart!(); writeFileSync(join(o.cwd, "character.py"), "# new"); }, false], [built()]);
+  await lost.job();
+  expect(lost.steps).toEqual(["reading", "writing", "reading", "building", "checking"]);
+});
+
+test("a phase only goes forward until something was built", () => {
+  expect(nextPhase("thinking", "reading", false)).toBe("thinking");
+  expect(nextPhase("reading", "writing", false)).toBe("writing");
+  expect(nextPhase("checking", "thinking", true)).toBe("checking");
+  expect(nextPhase("improving", "reading", true)).toBe("improving");
+});
+
+test("the list shows what is done, what goes on and what comes", () => {
+  const seen = (...a: Parameters<typeof phaseList>) => phaseList(...a).map((p) => `${p.phase} ${p.state}`);
+  expect(seen("thinking", 0)).toEqual(["reading done", "thinking now", "writing next", "building next", "checking next"]);
+  expect(seen("building", 0)).toEqual(["reading done", "thinking done", "writing done", "building now", "checking next"]);
+  expect(seen("checking", 1)).toEqual(["checking now", "improving next", "building next"]);
+  expect(seen("building", 1)).toEqual(["checking done", "improving done", "building now"]);
+  expect(seen(undefined, 0).every((p) => p.endsWith("next"))).toBe(true);
 });
 
 test("a crash is told to Claude and counts as a round", async () => {

@@ -18,11 +18,16 @@ const LOCKED = ["-p", "--restricted", "--strict-mcp-config", "--tools", "Read,Wr
   "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--model", "opus"];
 
 test("runs locked down in the job folder and returns the answer", async () => {
-  const seen: string[] = [];
-  const r = await runClaude({ cwd, prompt: "hi", onText: (t) => seen.push(t) });
+  const r = await runClaude({ cwd, prompt: "hi" });
   expect(r).toEqual({ sessionId: "s-1", text: "Done.", costUsd: 0.25 });
   expect(calls()[0]).toMatchObject({ args: LOCKED, input: "hi", cwd });
-  expect(seen).toEqual(["Designing the beard."]);
+});
+
+test("says what kind of work goes on, never in Claude's words, and leaves out a short thought", async () => {
+  vi.stubEnv("FAKE_CLAUDE", "work");
+  const seen: string[] = [];
+  await runClaude({ cwd, prompt: "hi", thoughtMs: 300, onWork: (w) => seen.push(w) });
+  expect(seen).toEqual(["reading", "thinking", "writing"]);
 });
 
 test("continues an earlier conversation, with the chosen model", async () => {

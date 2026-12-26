@@ -2,9 +2,10 @@ import { useEffect, useState } from "react";
 import type { ENGINES } from "../src/export.ts";
 import type { JobState } from "../src/job.ts";
 import type { Model } from "../src/library.ts";
+import type { Phase } from "../src/phases.ts";
 import type { Preset } from "../src/presets.ts";
 
-export type Job = JobState & { step?: string; stepSince?: number };
+export type Job = JobState & { step?: Phase; stepSince?: number; began?: number; /** Goes up whenever a newer half-finished model can be shown. */ live?: number };
 export type State = {
   models: Model[]; jobs: Job[]; held?: string; presets: Preset[]; engines: typeof ENGINES; settings: { engine: string }; problems: string[];
 };

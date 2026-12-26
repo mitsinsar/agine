@@ -7,6 +7,7 @@ import type { Colors } from "./colors.ts";
 import { DEFAULT_ITEM_TRIANGLES, isItemKind, type Motion, type Options, type PresetOptions } from "./options.ts";
 import { Live, type OnLive } from "./live.ts";
 import { KIT, ROOT } from "./paths.ts";
+import { nextPhase, type Phase } from "./phases.ts";
 import { buildPreset, joinGuide, PRESET_SOURCES, presetSources, type Sources } from "./preset-build.ts";
 import { changePrompt, errorPrompt, firstPrompt, insistPrompt, pickUpPrompt, presetChangePrompt, presetPickUpPrompt, presetPrompt, presetReviewPrompt, reviewPrompt, unchangedPrompt } from "./prompts.ts";
 
@@ -44,7 +45,7 @@ type ChangeOptions = Where & {
   request: string; script: string; version: number; preset?: string; /** Only for a weapon, shield or item. */ body?: string; images?: Image[]; triangles?: number; limit?: number; gear?: GearTriangles; colors?: Colors; options?: Options; requestId?: string;
   model: { id: string; workJob: string; sessionId?: string; sessionCost?: number; description: string };
 };
-export type JobContext = Where & { signal?: AbortSignal; onStep?: (step: string) => void; onSave?: (job: JobState) => void; onLive?: OnLive };
+export type JobContext = Where & { signal?: AbortSignal; onStep?: (phase: Phase) => void; onSave?: (job: JobState) => void; onLive?: OnLive };
 export type JobOptions = CreateOptions & JobContext;
 export type Tools = { claude: typeof runClaude; build: typeof buildAndInspect; buildPreset: typeof buildPreset; maxBuilds: number; maxMs: number };
 const defaults: Tools = { claude: runClaude, build: buildAndInspect, buildPreset, maxBuilds: 6, maxMs: 30 * 60_000 };
@@ -102,7 +103,7 @@ async function runQuick(start: JobState, o: JobContext, build: Tools["build"]): 
   saveJob(o.home, job);
   o.onSave?.(job);
   const painting = job.kind === "colors", item = isItemKind(job.body);
-  o.onStep?.(painting ? "Painting and checking" : "Building and checking");
+  o.onStep?.(painting ? "painting" : "building");
   try {
     const r = await build({ jobDir: dir, outDir: join(dir, "rounds/1"), presetDir: tunePreset(o.presetDir, join(dir, "preset"), job.triangles, job.options?.motion, item ? itemBudget(o.presetDir) : job.limit), ...(item ? { item } : {}), ...(painting ? { finished: true, colors: job.colors ?? {} } : job.colors ? { colors: job.colors } : {}), ...(o.signal ? { signal: o.signal } : {}) });
     if (r.ok) {
@@ -170,7 +171,7 @@ export async function continueJob(start: JobState, o: JobContext, overrides: Par
   if (from === "failed") job.maxBuilds = job.rounds.length + maxBuilds;
   const own = jobDir(o.home, job.id), dir = jobDir(o.home, job.workJob), item = isItemKind(job.body), script = join(dir, scriptName(item)), cannot = join(dir, "cannot.txt");
   if (!isPreset(job)) job.bodies = bodiesOf(o.presetDir);
-  const forPreset = isPreset(job), changing = job.kind === "change" || job.kind === "preset_change", thing = forPreset ? "style" : item ? job.body! : "character";
+  const forPreset = isPreset(job), changing = job.kind === "change" || job.kind === "preset_change";
   if (forPreset) preparePreset(dir, o.presetDir); else if (item) prepareItem(dir, o.presetDir, job.triangles); else prepare(dir, o.presetDir, job.triangles ?? job.limit);
   /** Made anew for every build: Claude can write in this folder, and must not change what its work is checked by. */
   const tuned = () => tunePreset(o.presetDir, join(dir, "preset"), job.triangles, job.options?.motion, item ? itemBudget(o.presetDir) : job.limit);
@@ -182,7 +183,8 @@ export async function continueJob(start: JobState, o: JobContext, overrides: Par
 
   const began = Date.now(), before = job.seconds;
   const save = () => { job.seconds = before + Math.round((Date.now() - began) / 1000); saveJob(o.home, job); o.onSave?.(job); };
-  const step = (text: string) => { save(); o.onStep?.(text); };
+  let phase: Phase | undefined;
+  const step = (now: Phase) => { save(); if (now !== phase) o.onStep?.(phase = now); };
   const text = (file: string) => existsSync(file) ? readFileSync(file, "utf8") : undefined;
   /** Everything Claude has written so far, as one text to compare. */
   const read = () => {
@@ -203,12 +205,12 @@ export async function continueJob(start: JobState, o: JobContext, overrides: Par
   try {
     while (job.rounds.length < (job.maxBuilds ?? maxBuilds)) {
       if (!written) {
-        step(job.rounds.length ? "Claude is looking at the result" : `Claude is ${changing ? "changing" : "designing"} the ${thing}`);
+        step(job.rounds.length ? "checking" : phase ?? "reading");
         let answer;
         const files = (forPreset ? PRESET_SOURCES.map((f) => join(dir, f)) : [script]).filter((f) => existsSync(f)).map((f) => [f, readFileSync(f)] as const);
-        const onRestart = () => { for (const [f, was] of files) writeFileSync(f, was); };
+        const onRestart = () => { for (const [f, was] of files) writeFileSync(f, was); step(job.rounds.length ? "checking" : "reading"); };
         try {
-          answer = await claude({ cwd: dir, prompt, sessionId: job.sessionId, signal, onRestart, onText: (t) => o.onStep?.(`Claude: ${t}`), ...(live ? { onDraft: live.draft } : {}) });
+          answer = await claude({ cwd: dir, prompt, sessionId: job.sessionId, signal, onRestart, onWork: (w) => step(nextPhase(phase!, w, job.rounds.length > 0)), ...(live ? { onDraft: live.draft } : {}) });
         } catch (e) {
           if (!(e instanceof ClaudeError && e.problem === "no_session" && job.sessionId)) throw e;
           delete job.sessionId;
@@ -238,7 +240,7 @@ export async function continueJob(start: JobState, o: JobContext, overrides: Par
 
       live?.pause();
       const n = nextRound(dir), started = Date.now();
-      step(`Building and checking, round ${job.rounds.length + 1}`);
+      step("building");
       if (forPreset) { mkdirSync(roundDir(n), { recursive: true }); writeFileSync(join(roundDir(n), "source.json"), source); }
       const result = forPreset
         ? await buildPreset({ jobDir: dir, outDir: roundDir(n), name: job.presetName!, version: job.presetVersion, ...(job.presetOptions ? { fixed: job.presetOptions } : {}), signal })
@@ -252,7 +254,7 @@ export async function continueJob(start: JobState, o: JobContext, overrides: Par
       };
       job.rounds.push(round);
       job.bestRound = best(job.rounds);
-      step(describe(round));
+      save();
       prompt = nextPrompt(job);
     }
     settle(job);
@@ -309,7 +311,7 @@ function settle(job: JobState, message?: string) {
   else if (!round) job.message = job.rounds.length || job.request === undefined ? `No version of the ${isPreset(job) ? "style" : isItemKind(job.body) ? job.body : "character"} could be built.` : `Nothing was changed. ${job.note ?? ""}`.trim();
 }
 
-function describe(r: Round) {
+export function describe(r: Round) {
   if (r.error) return `Round ${r.n} did not build: ${r.error.type}: ${r.error.message}`;
   return `Round ${r.n}: ${r.failed.length ? r.failed.map((c) => c.detail).join("; ") : "every check passed"}`;
 }
