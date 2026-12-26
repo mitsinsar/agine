@@ -194,3 +194,9 @@ test("triangles and options are checked before a job starts", async () => {
   expect((await state()).jobs).toEqual([]);
   expect((await ask({ triangles: 1500, options: { height: "tall" } })).json()).toMatchObject({ triangles: 1500, options: { height: "tall" } });
 });
+
+test("demo models are served, and nothing else beside them", async () => {
+  const r = await fetch(`${app.url}/files/demos/item-100.glb`);
+  expect([r.status, r.headers.get("content-type")]).toEqual([200, "model/gltf-binary"]);
+  for (const name of ["list.json", "..%2Flist.json", "item-101.glb", "%2E%2E"]) expect((await call("GET", `/files/demos/${name}`)).status).toBe(404);
+});

@@ -1,0 +1,189 @@
+{
+ "roles": {
+  "skin": "E0A177",
+  "hair": "6B4630",
+  "steel": "A9B4C2",
+  "steel_dark": "66727F",
+  "gold": "E2AE45",
+  "leather": "8A5230",
+  "leather_dark": "55321F",
+  "cloth": "2F5D9B",
+  "cloth_dark": "24395E",
+  "accent": "B63A32",
+  "wood": "9A6A3C",
+  "fur": "8D8A86",
+  "fur_light": "CFC8BA",
+  "bone": "E6DFCB",
+  "ink": "231F26"
+ },
+ "humanoid": [
+  {
+   "level": 500,
+   "triangles": 480
+  },
+  {
+   "level": 1000,
+   "triangles": 996
+  },
+  {
+   "level": 2000,
+   "triangles": 1916
+  },
+  {
+   "level": 3500,
+   "triangles": 3494
+  },
+  {
+   "level": 5000,
+   "triangles": 4874
+  },
+  {
+   "level": 8000,
+   "triangles": 7876
+  },
+  {
+   "level": 12000,
+   "triangles": 11594
+  },
+  {
+   "level": 20000,
+   "triangles": 19784
+  }
+ ],
+ "quadruped": [
+  {
+   "level": 500,
+   "triangles": 498
+  },
+  {
+   "level": 1000,
+   "triangles": 982
+  },
+  {
+   "level": 2000,
+   "triangles": 2000
+  },
+  {
+   "level": 3500,
+   "triangles": 3488
+  },
+  {
+   "level": 5000,
+   "triangles": 4868
+  },
+  {
+   "level": 8000,
+   "triangles": 7882
+  },
+  {
+   "level": 12000,
+   "triangles": 11548
+  },
+  {
+   "level": 20000,
+   "triangles": 19986
+  }
+ ],
+ "weapon": [
+  {
+   "level": 50,
+   "triangles": 44
+  },
+  {
+   "level": 100,
+   "triangles": 100
+  },
+  {
+   "level": 200,
+   "triangles": 190
+  },
+  {
+   "level": 400,
+   "triangles": 400
+  },
+  {
+   "level": 800,
+   "triangles": 794
+  },
+  {
+   "level": 1500,
+   "triangles": 1480
+  },
+  {
+   "level": 3000,
+   "triangles": 2952
+  },
+  {
+   "level": 5000,
+   "triangles": 4798
+  }
+ ],
+ "shield": [
+  {
+   "level": 50,
+   "triangles": 40
+  },
+  {
+   "level": 100,
+   "triangles": 86
+  },
+  {
+   "level": 200,
+   "triangles": 190
+  },
+  {
+   "level": 400,
+   "triangles": 386
+  },
+  {
+   "level": 800,
+   "triangles": 754
+  },
+  {
+   "level": 1500,
+   "triangles": 1440
+  },
+  {
+   "level": 3000,
+   "triangles": 2926
+  },
+  {
+   "level": 5000,
+   "triangles": 4874
+  }
+ ],
+ "item": [
+  {
+   "level": 50,
+   "triangles": 48
+  },
+  {
+   "level": 100,
+   "triangles": 100
+  },
+  {
+   "level": 200,
+   "triangles": 192
+  },
+  {
+   "level": 400,
+   "triangles": 386
+  },
+  {
+   "level": 800,
+   "triangles": 774
+  },
+  {
+   "level": 1500,
+   "triangles": 1472
+  },
+  {
+   "level": 3000,
+   "triangles": 2906
+  },
+  {
+   "level": 5000,
+   "triangles": 4884
+  }
+ ]
+}

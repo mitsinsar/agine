@@ -3,6 +3,7 @@ import { createReadStream, existsSync, readFileSync, renameSync, statSync, write
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { basename, join } from "node:path";
+import { demoFile } from "./demos.ts";
 import { ENGINES, exportVersion, type Engine, type Exported } from "./export.ts";
 import { isPreset, jobDir, type Image, type Tools } from "./job.ts";
 import { Library, moveToTrash, type Trash } from "./library.ts";
@@ -121,10 +122,11 @@ export async function startServer(o: AppOptions): Promise<App> {
       if (job && round) { at = join(jobDir(home, job.workJob), "rounds", String(round.n), isPreset(job) ? "slim" : "", "thumb.png"); type = "image/png"; }
       else if (job?.images[0]) { at = join(jobDir(home, job.workJob), job.images[0]); type = `image/${job.images[0].endsWith("jpg") ? "jpeg" : job.images[0].split(".").pop()}`; }
     }
+    if (kind === "demos" && path.length === 2) { const f = demoFile(id); at = f && join(ROOT, f); type = "model/gltf-binary"; }
     if (kind === "exports") { at = exports.get(`${id}/${n}/${name}`); type = "application/zip"; download = at && basename(at); }
     if (!at || !type || !existsSync(at)) throw missing();
     res.writeHead(200, {
-      "content-type": type, "content-length": statSync(at).size, "cache-control": kind === "models" ? "private, max-age=31536000, immutable" : "no-store",
+      "content-type": type, "content-length": statSync(at).size, "cache-control": kind === "models" ? "private, max-age=31536000, immutable" : kind === "demos" ? "private, max-age=600" : "no-store",
       ...(download ? { "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(download)}` } : {}),
     });
     createReadStream(at).on("error", () => res.destroy()).pipe(res);

@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import type { Model, Version } from "../src/library.ts";
+import { clampTriangles } from "../src/options.ts";
 import { refreshNow, send, type State } from "./api.ts";
 import { Confirm, Images, JobStatus, jobPicture, plainImages, useAction } from "./parts.tsx";
+import { describeOptions } from "./options.tsx";
 import { Stage } from "./stage.tsx";
+import { Triangles } from "./triangles.tsx";
 import { BODIES, minutes, say, WEAPONS } from "./words.ts";
 
 export function ModelPage({ state, id }: { state: State; id: string }) {
@@ -59,7 +62,8 @@ function Finished({ state, model }: { state: State; model: Model }) {
           <dl>
             <dt>Description</dt><dd>{model.description || "From images"}</dd>
             {v.note && <><dt>Claude's note</dt><dd>{v.note}</dd></>}
-            <dt>Triangles</dt><dd>{v.triangles.toLocaleString("en")}</dd>
+            <dt>Triangles</dt><dd>{v.triangles.toLocaleString("en")}{v.target && ` of ${v.target.toLocaleString("en")} chosen`}</dd>
+            {v.options && <><dt>Options</dt><dd>{describeOptions(v.options)}</dd></>}
             <dt>Height</dt><dd>{v.height.toFixed(2)} m</dd>
             <dt>Speed that fits the feet</dt><dd>walk {v.speeds.walk.toFixed(1)} m/s, run {v.speeds.run.toFixed(1)} m/s</dd>
             <dt>Made</dt><dd>{new Date(v.created).toLocaleString()}, {v.rounds} {v.rounds === 1 ? "build" : "builds"} in {minutes(v.seconds)}</dd>
@@ -95,15 +99,17 @@ function Title({ model }: { model: Model }) {
 
 function Change({ model, v }: { model: Model; v: Version }) {
   const [request, setRequest] = useState(""), [images, setImages] = useState<string[]>([]), { busy, error, run } = useAction(), requestId = useRef(crypto.randomUUID());
-  const ask = () => run(() => send("POST", `/api/models/${model.id}/change`, { version: v.n, request, images: plainImages(images), requestId: requestId.current }));
+  const [triangles, setTriangles] = useState<number>(), number = triangles ?? v.target ?? v.triangles;
+  const ask = () => run(() => send("POST", `/api/models/${model.id}/change`, { version: v.n, request, images: plainImages(images), ...(triangles && triangles !== v.target ? { triangles } : {}), requestId: requestId.current }));
   return (
     <form onSubmit={(e) => { e.preventDefault(); void ask(); }}>
       <label className="field"><span className="hidden">What to change</span>
         <textarea rows={2} value={request} placeholder="Longer beard, smaller hammer" onChange={(e) => setRequest(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void ask(); }} />
       </label>
       <Images images={images} onChange={setImages} />
+      <details className="more"><summary>Triangles{triangles !== undefined && <span className="count">{triangles.toLocaleString("en")}</span>}</summary><Triangles label="New number" value={clampTriangles(number, v.body)} body={v.body} onChange={setTriangles} /></details>
       {error && <p className="problem" role="alert">{error}</p>}
-      <div className="row"><button disabled={busy || (!request.trim() && !images.length)}>Ask for this change</button>
+      <div className="row"><button disabled={busy || (!request.trim() && !images.length && (!triangles || triangles === v.target))}>Ask for this change</button>
         <span className="hint">Makes a new version{model.versions.length > 1 ? ` from version ${v.n}` : ""}. This one stays.</span></div>
     </form>
   );

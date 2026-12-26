@@ -53,6 +53,46 @@ def _inside(tree, p):
         at = hit + RAY * 1e-5
     return tree.find_nearest(p)[3] if crossings % 2 else 0
 
+def parts_of(me, name="item"):
+    """The shapes of a mesh that follows no skeleton."""
+    me.calc_loop_triangles()
+    ids, pts = np.empty(len(me.polygons), int), np.empty(len(me.vertices) * 3)
+    me.attributes["part"].data.foreach_get("value", ids)
+    me.vertices.foreach_get("co", pts)
+    pts, by_part = pts.reshape(-1, 3), {}
+    for t in me.loop_triangles: by_part.setdefault(int(ids[t.polygon_index]), []).append(tuple(t.vertices))
+    out = []
+    for n, tris in sorted(by_part.items()):
+        used = sorted({v for t in tris for v in t})
+        to = {v: i for i, v in enumerate(used)}
+        out.append(Part(name, n, pts[used], [tuple(to[v] for v in t) for t in tris], name))
+    return out
+
+def loose_groups(parts):
+    """Shapes that do not hang together with the largest group: (how many, cm to the rest, where), one per loose group."""
+    trees, boxes, gap = [p.tree() for p in parts], [(p.points.min(0), p.points.max(0)) for p in parts], GAP / CM
+    def distance(i, k):
+        if trees[i].overlap(trees[k]): return 0, None
+        best = (9, None)
+        for a, t in ((i, trees[k]), (k, trees[i])):
+            for p in parts[a].points: best = min(best, (0 if _inside(t, p) else t.find_nearest(Vector(p))[3], tuple(p)), key=lambda x: x[0])
+        return best
+    rest, groups = set(range(len(parts))), []
+    while rest:
+        found, todo = set(), [min(rest)]
+        while todo:
+            i = todo.pop()
+            found.add(i)
+            todo += [k for k in rest - found - set(todo) if (boxes[i][0] - gap < boxes[k][1]).all() and (boxes[k][0] - gap < boxes[i][1]).all() and distance(i, k)[0] <= gap]
+        rest -= found
+        groups.append(found)
+    groups.sort(key=len, reverse=True)
+    out = []
+    for g in groups[1:]:
+        d, at = min((distance(i, k) for i in g for k in groups[0]), key=lambda x: x[0])
+        out.append((len(g), d * CM, at))
+    return out
+
 class Character:
     def __init__(self, scene):
         self.scene = scene

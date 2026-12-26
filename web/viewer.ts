@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { ROLES } from "../src/demos.ts";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
 const VIEW = 20, GEAR = new Set(["weapon", "shield"]);
@@ -17,6 +18,7 @@ export class Viewer {
   private clock = new THREE.Timer();
   private turn = .5; private zoom = 1; private size = { height: 1.8, width: 1.6 };
   private clip = "idle"; private gearShown = true; private stopped = false; private wanted = 0; private dragging?: number;
+  private edges = false; private lines: THREE.Mesh[] = []; private colors?: Record<string, string>; private paint?: THREE.Texture;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -47,6 +49,7 @@ export class Viewer {
     this.root = gltf.scene;
     this.clips = gltf.animations;
     this.gear = [];
+    this.lines = [];
     this.mixer = new THREE.AnimationMixer(this.root);
     this.root.traverse((o) => {
       if ((o as THREE.Bone).isBone && GEAR.has(o.name)) this.gear.push(...o.children);
@@ -56,10 +59,14 @@ export class Viewer {
       const map = (mesh.material as THREE.MeshStandardMaterial).map;
       if (map) { map.minFilter = THREE.NearestFilter; map.generateMipmaps = false; map.needsUpdate = true; }
     });
-    const box = new THREE.Box3().setFromObject(this.root), s = box.getSize(new THREE.Vector3());
-    this.size = { height: Math.max(.6, box.max.y), width: Math.max(1.2, s.x, s.z) };
-    this.floor.scale.setScalar(Math.max(.6, this.size.width * .5));
+    const box = new THREE.Box3().setFromObject(this.root), s = box.getSize(new THREE.Vector3()), across = Math.hypot(s.x, s.z);
+    // characters swing their arms and weapons, so they get room; an item fills the view
+    this.size = this.clips.length ? { height: Math.max(.6, box.max.y), width: Math.max(1.2, s.x, s.z) } : { height: Math.max(.05, box.max.y), width: Math.max(.05, across) };
+    this.floor.scale.setScalar(this.clips.length ? Math.max(.6, this.size.width * .5) : this.size.width * .75);
+    this.floor.position.y = -.004 * Math.min(1, this.size.height);
     this.scene.add(this.root);
+    this.recolor(this.colors);
+    this.showEdges(this.edges);
     this.showGear(this.gearShown);
     this.play(this.clip);
     return this.clips.map((c) => c.name);
@@ -72,8 +79,35 @@ export class Viewer {
     if (found) this.mixer?.clipAction(found).play();
   }
 
+  /** Shows a demo in the colors of a preset: one color per role. */
+  recolor(colors?: Record<string, string>) {
+    this.colors = colors;
+    if (!colors || !this.root) return;
+    this.paint?.dispose();
+    this.paint = paletteOf(Object.keys(ROLES).map((r) => colors[r] ?? ROLES[r]!));
+    this.root.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m?.map) { if (m.map !== this.paint) m.map.dispose(); m.map = this.paint!; m.needsUpdate = true; } });
+  }
+
+  /** Draws the edges of every triangle over the model. They follow the animation. */
+  showEdges(on: boolean) {
+    this.edges = on;
+    for (const l of this.lines) l.visible = on;
+    if (!on || this.lines.length || !this.root) return;
+    const meshes: THREE.Mesh[] = [];
+    this.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
+    for (const mesh of meshes) {
+      const line = mesh.clone(false) as THREE.Mesh;                  // a skinned clone keeps following the same skeleton
+      line.material = new THREE.MeshBasicMaterial({ color: "#0b0f14", wireframe: true, transparent: true, opacity: .45, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+      line.renderOrder = 1;
+      line.frustumCulled = false;
+      mesh.parent!.add(line);
+      this.lines.push(line);
+    }
+    this.showGear(this.gearShown);
+  }
+
   get hasGear() { return this.gear.length > 0; }
-  showGear(shown: boolean) { this.gearShown = shown; for (const g of this.gear) g.visible = shown; }
+  showGear(shown: boolean) { this.gearShown = shown; for (const g of this.gear) g.visible = shown; for (const l of this.lines) if (l.parent && GEAR.has(l.parent.name)) l.visible = shown && this.edges; }
 
   private frame = (time: number) => {
     if (this.stopped) return;
@@ -99,8 +133,22 @@ export class Viewer {
     this.stopped = true;
     this.canvas.removeEventListener("wheel", this.wheel);
     if (this.root) drop(this.root);
+    this.paint?.dispose();
     this.renderer.dispose();
   }
+}
+
+/** The same image that blender/agine/palette.py makes: a column per color, rows from light to dark. */
+function paletteOf(colors: string[]) {
+  const rows = [1.16, 1.08, 1, .91, .82, .72, .62, .52], data = new Uint8Array(colors.length * rows.length * 4), c = new THREE.Color();
+  rows.forEach((f, y) => colors.forEach((hex, x) => {
+    c.set(`#${hex}`).multiplyScalar(f);
+    data.set(c.convertLinearToSRGB().toArray().map((v) => Math.min(255, Math.round(v * 255))).concat(255), (y * colors.length + x) * 4);
+  }));
+  const t = new THREE.DataTexture(data, colors.length, rows.length);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.needsUpdate = true;
+  return t;
 }
 
 function drop(root: THREE.Object3D) {

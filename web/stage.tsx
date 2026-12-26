@@ -5,7 +5,7 @@ import { CLIPS, say } from "./words.ts";
 /** A character in 3D with its clips. `children` go above the clips. */
 export function Stage({ name, src, weapon, children }: { name: string; src: string; weapon?: string; children?: ReactNode }) {
   const canvas = useRef<HTMLCanvasElement>(null), viewer = useRef<Viewer>(undefined), [hasGear, setHasGear] = useState(false);
-  const [clips, setClips] = useState<string[]>([]), [clip, setClip] = useState("idle"), [gear, setGear] = useState(true), [error, setError] = useState("");
+  const [clips, setClips] = useState<string[]>([]), [clip, setClip] = useState("idle"), [gear, setGear] = useState(true), [edges, setEdges] = useState(false), [error, setError] = useState("");
   useEffect(() => { const x = viewer.current = new Viewer(canvas.current!); return () => x.close(); }, []);
   useEffect(() => {
     setError("");
@@ -25,6 +25,7 @@ export function Stage({ name, src, weapon, children }: { name: string; src: stri
         {rest.length > 0 && <select aria-label={others} value={rest.includes(clip) ? clip : ""} onChange={(e) => play(e.target.value)}><option value="" disabled>{others}</option>{rest.map((c) => <option key={c} value={c}>{say(CLIPS, c)}</option>)}</select>}
         <button aria-pressed={clip === "still"} onClick={() => play("still")}>Still</button>
         {hasGear && <label className="check"><input type="checkbox" checked={gear} onChange={(e) => { setGear(e.target.checked); viewer.current!.showGear(e.target.checked); }} /> Weapon and shield</label>}
+        <label className="check"><input type="checkbox" checked={edges} onChange={(e) => { setEdges(e.target.checked); viewer.current!.showEdges(e.target.checked); }} /> Show edges</label>
       </div>
     </div>
   );
