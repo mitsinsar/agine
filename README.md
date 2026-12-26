@@ -8,6 +8,7 @@ Makes low-poly game characters, weapons and items from a description or pictures
 - **Colors:** paint a finished model in other colors, body, weapon and shield apart, and see it at once. Saving makes a new version without Claude.
 - **Library:** search and filter everything you made, play its animations, ask for changes, keep every version.
 - **Presets:** describe a game's style once, approve its two sample characters, and every new character follows it. XYZ is built in.
+- **Agents:** Claude Code or Claude Desktop can find, make, change, paint and export models while it builds your game, through an MCP server.
 - **Bodies:** human-shaped, with separate weapons and shields, or four-legged.
 
 ## Start
@@ -22,6 +23,38 @@ npm start
 The page opens at http://127.0.0.1:5275. A character takes about 1 to 6 minutes and counts against your Claude usage. A preset takes longer.
 
 Everything you make is in `~/Agine`. Deleted models go to the Trash.
+
+## Use it from an agent (MCP)
+
+An agent that builds your game can use Agine by itself: look through the library and see the pictures, make models in a preset's style, ask for changes, paint them, put gear in hands, and export them. For example: "Find a guard for the village, give him a green tunic and put him into my Godot project."
+
+Agine must be running (`npm start`). The MCP server only talks to it, so there is one queue however many agents are connected, and you see everything on the page. Put the full path of your Agine folder in place of `/path/to/Agine`.
+
+**Claude Code**, for all your projects:
+
+```bash
+claude mcp add --scope user agine -- node /path/to/Agine/bin/mcp.mjs
+```
+
+**Claude Desktop:** Settings, Developer, Edit Config opens `~/Library/Application Support/Claude/claude_desktop_config.json`. Add this, then quit Claude Desktop and open it again:
+
+```json
+{
+  "mcpServers": {
+    "agine": {
+      "command": "node",
+      "args": ["/path/to/Agine/bin/mcp.mjs"]
+    }
+  }
+}
+```
+
+If Claude Desktop does not find `node`, put the answer of `which node` in its place.
+
+- Making and changing models uses your Claude plan, as on the page. Colors, gear and exports do not. Claude Code asks before it uses a tool, until you allow it.
+- An agent cannot delete models or versions, and cannot approve a preset. That stays on the page.
+- Reference pictures may only come from the project folder Claude Code works in. For other folders, or for Claude Desktop, name them in `AGINE_IMAGES`, separated by `:`.
+- With another port, set `AGINE_PORT` for the MCP server too: `claude mcp add --scope user --env AGINE_PORT=5276 --transport stdio agine -- node /path/to/Agine/bin/mcp.mjs`. In Claude Desktop, add `"env": { "AGINE_PORT": "5276" }`.
 
 ## Settings
 

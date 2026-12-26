@@ -61,6 +61,7 @@ export async function startServer(o: AppOptions): Promise<App> {
       await ready();
       return queue.create(job);
     }
+    if (kind === "jobs" && method === "GET" && id && !sub) { const job = jobRecord(home, queue, id); if (job) return job; throw missing(); }
     if (kind === "jobs" && method === "POST" && sub === "continue") { await ready(); queue.continue(id, optional(body, "body")); return {}; }
     if (kind === "jobs" && method === "POST" && sub === "keep") { queue.keep(id); return {}; }
     if (kind === "jobs" && method === "DELETE" && id) { await queue.cancel(id); return {}; }
@@ -111,12 +112,14 @@ export async function startServer(o: AppOptions): Promise<App> {
           if (!engine) throw new Problem(400, "Choose an engine.");
           const m = library.get(id);
           if (!m.versions.some((v) => v.n === n)) throw missing();
-          writeFileSync(`${settingsFile}.tmp`, JSON.stringify({ ...settings(), engine }));
-          renameSync(`${settingsFile}.tmp`, settingsFile);
+          if (body.remember !== false) {                                       // an agent's choice is not the owner's
+            writeFileSync(`${settingsFile}.tmp`, JSON.stringify({ ...settings(), engine }));
+            renameSync(`${settingsFile}.tmp`, settingsFile);
+          }
           const made = await exporter(library.versionDir(id, n), engine, m.name);
           exports.set(`${id}/${n}/${engine}`, made.zip);
           if (body.show) await show(made.folder);
-          return { download: `/files/exports/${id}/${n}/${engine}` };
+          return { download: `/files/exports/${id}/${n}/${engine}`, ...made };
         }
       }
     }
@@ -188,6 +191,13 @@ export async function startServer(o: AppOptions): Promise<App> {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     close: () => closing ??= (async () => { await queue.stop(); const end = new Promise<void>((r) => server.close(() => r())); server.closeAllConnections(); await end; })(),
   };
+}
+
+/** One job, also after it has left the list. New gear and colors leave no record; their version names the job. */
+function jobRecord(home: string, queue: Queue, id: string) {
+  const open = queue.list().find((j) => j.id === id);
+  if (open || !/^[a-z0-9-]+$/.test(id)) return open;
+  try { return { ...JSON.parse(readFileSync(join(jobDir(home, id), "job.json"), "utf8")), filed: true }; } catch { return; }
 }
 
 /** Only this app's own page may talk to the server, not some other site the browser has open. */

@@ -11,7 +11,8 @@
     "test:blender": "blender/tests/all.sh",
     "typecheck": "tsc --noEmit",
     "generate": "tsx src/generate.ts",
-    "gallery": "tsx src/gallery.ts"
+    "gallery": "tsx src/gallery.ts",
+    "mcp": "node bin/mcp.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

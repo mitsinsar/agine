@@ -106,3 +106,8 @@ test.runIf(process.env.AGINE_REAL)("the real CLI looks at a picture, writes a fi
   const b = await runClaude({ cwd, sessionId: a.sessionId, prompt: "Without opening files: which color did you write? One word." });
   expect(b.text.toLowerCase()).toContain("red");
 }, 120_000);
+
+test("the Claude that Agine starts gets no MCP servers, so it cannot call Agine again", async () => {
+  await runClaude({ cwd, prompt: "hi" }); await runClaude({ cwd, prompt: "more", sessionId: "s-9" });
+  for (const { args } of calls()) { expect(args).toContain("--strict-mcp-config"); expect(args).not.toContain("--mcp-config"); expect(args[args.indexOf("--tools") + 1]).toBe("Read,Write,Edit"); }
+});
