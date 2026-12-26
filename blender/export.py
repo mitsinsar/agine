@@ -10,23 +10,27 @@ from mathutils import Matrix
 GEAR = ("weapon", "shield")
 CELL = 8                                # pixels per palette color, so scaling and compression cannot mix neighbors
 LOOPS = {"idle", "walk", "run"}
+# steps for everyone, then the step about swapping gear, for characters that can hold it
 ENGINES = {
-    "unity": dict(kind="fbx", gear_inside=True, steps="""1. Copy this folder into your project's Assets folder.
-2. Select character.fbx, open the Animation tab, and turn on Loop Time for idle, walk and run.
-3. To swap gear, delete or hide weapon_model, then make weapon.fbx from another character a child of the "weapon" bone
+    "unity": dict(kind="fbx", gear_inside=True, steps=["Copy this folder into your project's Assets folder.",
+        "Select character.fbx, open the Animation tab, and turn on Loop Time for idle, walk and run."],
+        gear="""To swap gear, delete or hide weapon_model, then make weapon.fbx from another character a child of the "weapon" bone
    with position and rotation 0 and scale 1. Shields go on the "shield" bone in the same way."""),
-    "unreal": dict(kind="fbx", gear_inside=False, steps="""UNTESTED: this export has not been tried in Unreal yet.
-1. Import character.fbx as a Skeletal Mesh, with Import Animations on.
-2. Import weapon.fbx and shield.fbx as Static Meshes.
-3. In the skeleton, add a socket to the "weapon" and "shield" bones and attach the meshes there.
-4. Turn on Loop for idle, walk and run where you play them."""),
-    "godot": dict(kind="glb", gear_inside=True, steps="""1. Copy this folder into your project. Godot imports it by itself, and idle, walk and run already loop.
-2. To swap gear, hide weapon_model, add a BoneAttachment3D for the "weapon" bone and put weapon.glb from another character
+    "unreal": dict(kind="fbx", gear_inside=False, note="UNTESTED: this export has not been tried in Unreal yet.", steps=[
+        "Import character.fbx as a Skeletal Mesh, with Import Animations on.", "Turn on Loop for idle, walk and run where you play them."],
+        gear="""Import weapon.fbx and shield.fbx as Static Meshes. In the skeleton, add a socket to the "weapon" and "shield" bones
+   and attach the meshes there."""),
+    "godot": dict(kind="glb", gear_inside=True, steps=["Copy this folder into your project. Godot imports it by itself, and idle, walk and run already loop."],
+        gear="""To swap gear, hide weapon_model, add a BoneAttachment3D for the "weapon" bone and put weapon.glb from another character
    under it with no offset. Shields go on the "shield" bone in the same way."""),
-    "generic": dict(kind="glb", gear_inside=True, steps="""1. Load character.glb. Loop idle, walk and run.
-2. To swap gear, hide weapon_model and make weapon.glb from another character a child of the "weapon" node with no offset.
+    "generic": dict(kind="glb", gear_inside=True, steps=["Load character.glb. Loop idle, walk and run."],
+        gear="""To swap gear, hide weapon_model and make weapon.glb from another character a child of the "weapon" node with no offset.
    Shields go on the "shield" node in the same way."""),
 }
+
+def _steps(profile, can_hold):
+    steps = profile["steps"] + ([profile["gear"]] if can_hold else [])
+    return "\n".join(([profile["note"]] if "note" in profile else []) + [f"{i}. {s}" for i, s in enumerate(steps, 1)])
 
 def _enlarge_palette(objects, out):
     """One larger image with power-of-two sides, and the texture positions moved to match."""
@@ -132,12 +136,12 @@ def export(blend, out, engine):
     _write(os.path.join(out, f"character.{kind}"), inside, True)
 
     info = {"name": meta["name"], "engine": engine, "speeds": speeds, "clips": clips, "loops": sorted(LOOPS & set(clips)), "attach": {n: n for n in gear}}
-    if meta.get("weapon_type"): info["attack"] = f"attack_{meta['weapon_type']}"
+    if any(c.startswith("attack_") for c in clips): info["attack"] = f"attack_{meta.get('weapon_type') or 'bite'}"
     with open(os.path.join(out, "info.json"), "w", encoding="utf-8") as f: json.dump(info, f, indent=1)
     with open(os.path.join(out, "README.txt"), "w", encoding="utf-8") as f:
         f.write(f"""{meta['name']}, made for {engine.capitalize() if engine != 'generic' else 'any engine that reads GLB'}
 
-{profile['steps']}
+{_steps(profile, 'weapon' in rig.data.bones)}
 
 Animations play in place: your game moves the character. At normal playback speed the feet match the ground at
 walk: {speeds['walk']:.2f} meters per second

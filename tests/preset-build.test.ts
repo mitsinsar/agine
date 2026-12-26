@@ -19,6 +19,15 @@ test("the built-in guide is the base guide with its own style", () => {
   for (const color of Object.keys(style.palette)) expect(made).toContain(color);
 });
 
+test("the animal guide and example are the app's, in this style", () => {
+  const text = readFileSync(join(xyz, "STYLE.md"), "utf8"), made = joinGuide("XYZ", style, text, "QUADRUPED.md");
+  expect(readFileSync(join(xyz, "QUADRUPED.md"), "utf8")).toBe(made);
+  expect(made).not.toContain("{{");
+  expect(made).not.toContain("parts.head");
+  expect(made).toContain("Chunky, friendly");
+  expect(readFileSync(join(xyz, "animal.py"), "utf8")).toBe(readFileSync(join(ROOT, "presets/base/animal.py"), "utf8"));
+});
+
 test("a style is checked, and every mistake is explained", () => {
   expect(readStyle(JSON.stringify(style))).toEqual(style);
   expect(() => readStyle("{")).toThrow(/style\.json.*JSON/);
@@ -47,8 +56,8 @@ test("the built-in preset builds: complete, and both samples pass", async () => 
   const r = await buildPreset(work());
   expect(r).toMatchObject({ ok: true });
   if (r.ok) expect(r.report.checks.filter((c) => !c.ok && !c.warn_only)).toEqual([]);
-  for (const f of ["preset/preset.json", "preset/GUIDE.md", "preset/STYLE.md", "preset/parts.py", "preset/example.py", "preset/stocky.py", "preset/kit/build.py", "slim/character.glb", "stocky/thumb.png"]) expect(existsSync(join(dir, "out", f))).toBe(true);
-  expect(JSON.parse(readFileSync(join(dir, "out/preset/preset.json"), "utf8"))).toMatchObject({ name: "Test", version: 1, triangle_budget: 5000 });
+  for (const f of ["preset/preset.json", "preset/GUIDE.md", "preset/STYLE.md", "preset/parts.py", "preset/example.py", "preset/stocky.py", "preset/kit/build.py", "preset/QUADRUPED.md", "preset/animal.py", "slim/character.glb", "stocky/thumb.png"]) expect(existsSync(join(dir, "out", f))).toBe(true);
+  expect(JSON.parse(readFileSync(join(dir, "out/preset/preset.json"), "utf8"))).toMatchObject({ name: "Test", version: 1, triangle_budget: 5000, bodies: ["humanoid", "quadruped"] });
 }, 60_000);
 
 test("a sample's mistake names its file and line", async () => {

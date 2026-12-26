@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { send, shrink, type Job } from "./api.ts";
+import { BODIES, say } from "./words.ts";
 
 /** Runs an action, shows that it is busy, and keeps the message if it fails. */
 export function useAction() {
@@ -80,7 +81,7 @@ export function JobStatus({ job, held }: { job: Job; held?: string }) {
       {error && <p className="problem" role="alert">{error}</p>}
       <div className="row">
         {["paused", "interrupted", "failed"].includes(job.status) && <button className="main" disabled={busy} onClick={() => go()}>{job.status === "failed" ? "Try again" : "Continue"}</button>}
-        {job.status === "needs_body" && <button className="main" disabled={busy} onClick={() => go({ body: "humanoid" })}>Make it human-shaped</button>}
+        {job.status === "needs_body" && (job.bodies ?? ["humanoid"]).map((body) => <button key={body} disabled={busy} onClick={() => go({ body })}>Make it {say(BODIES, body).toLowerCase()}</button>)}
         <button disabled={busy} onClick={() => run(() => send("DELETE", `/api/jobs/${job.id}`))}>{running || job.status === "queued" ? "Cancel" : "Remove"}</button>
       </div>
     </div>

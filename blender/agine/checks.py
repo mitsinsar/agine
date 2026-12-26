@@ -4,7 +4,8 @@ import bpy
 import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
-from .motion import ATTACK_FOR, CLIPS, FPS, HEAVY_GAP
+from . import bodies
+from .motion import FPS, HEAVY_GAP
 from .palette import SHADES
 
 CM = 100
@@ -56,6 +57,7 @@ class Character:
         self.scene = scene
         self.rig = scene.objects["rig"]
         self.meta = json.loads(scene["agine_meta"])
+        self.kind = bodies.of(self.meta)
         self.bones = [b.name for b in self.rig.data.bones]
         self.rest_inv = {b.name: np.array(b.matrix_local.inverted()) for b in self.rig.data.bones}
         self.tracks = {t.name: t for t in self.rig.animation_data.nla_tracks}
@@ -101,7 +103,7 @@ class Character:
     def frames(self, clip):
         """Yields (frame, movement of each bone from rest as {name: 4x4})."""
         for t in self.tracks.values(): t.mute = t.name != clip
-        for f in range(CLIPS[clip] + 1):
+        for f in range(self.kind.clips[clip] + 1):
             self.scene.frame_set(f)
             yield f, {n: np.array(self.rig.pose.bones[n].matrix) @ self.rest_inv[n] for n in self.bones}
 
@@ -118,7 +120,7 @@ def _result(id, ok, value, limit, unit, detail, frames=None, warn_only=False):
 
 def _motion_checks(c):
     """One pass over all clips for everything that depends on the pose."""
-    attack = ATTACK_FOR[c.meta["weapon_type"]]
+    attack = bodies.attack_of(c.meta)
     with_gear = {"idle", "walk", "run", attack}
     exempt = {k: set(v) for k, v in EXEMPT.items()}
     wrists, wrist = {"forearm.R"}, WRIST
@@ -126,12 +128,15 @@ def _motion_checks(c):
         exempt["weapon"].add("hand.L")
         wrists.add("forearm.L")
         wrist += HEAVY_GAP
-    grip = np.array(c.rig.data.bones["weapon"].head_local)
+    def hold(name):                                                         # where a gear bone is; animals have none
+        bone = c.rig.data.bones.get(name)
+        return (np.array(bone.head_local), np.array(bone.matrix_local)[:3, 1]) if bone else (None, None)
+    (grip, along), (strap, _) = hold("weapon"), hold("shield")              # along: from the grip toward the business end
     def on(bones): return c.weights[:, [c.bones.index(x) for x in bones]].sum(1) >= .3       # at a joint a point belongs to both sides
     free = {n: on(exempt[n]) for n in c.gear}
-    strap = np.array(c.rig.data.bones["shield"].head_local)
-    held_by = {"weapon": (on(wrists), grip, wrist), "shield": (on({"upper_arm.L"}), strap, STRAP)}
-    soles = [i for i, b in enumerate(c.main_bone) if b.startswith("foot") and c.points[i, 2] < .006]
+    held_by = {"weapon": (on(wrists), grip, wrist), "shield": (on({"upper_arm.L"}), strap, STRAP)} if c.gear else {}
+    paws = {names[0] for names in c.kind.ends.values()}
+    soles = [i for i, b in enumerate(c.main_bone) if b in paws and c.points[i, 2] < .006]
     cloth = [i for i, p in enumerate(c.parts) if (c.weights[c.body_index[i]].sum(0)[[c.bones.index("thigh.L"), c.bones.index("thigh.R")]] > .05).all()]
     legs = [i for i, p in enumerate(c.parts) if p.bone[:-2] in ("thigh", "shin") and i not in cloth]
     gear_samples = {n: np.concatenate([p.samples() for p in parts]) for n, parts in c.gear_parts.items()}
@@ -139,10 +144,9 @@ def _motion_checks(c):
     speeds = c.rig["speeds"].to_dict()
 
     low, hits, sunk = (0, ""), {}, (0, "")
-    along = np.array(c.rig.data.bones["weapon"].matrix_local)[:3, 1]        # from the grip toward the business end
     low_frames, hit_frames, sunk_frames, slips = {}, {}, {}, {"walk": [], "run": []}
     crossed = total = 0
-    for clip in CLIPS:
+    for clip in c.kind.clips:
         if clip not in c.tracks: continue
         before = None
         for f, moves in c.frames(clip):
@@ -205,10 +209,10 @@ def _motion_checks(c):
 
     medians = {k: statistics.median(v) if v else 0 for k, v in slips.items()}
     worst = max(medians, key=medians.get)
-    for side, bone in (("left", ".L"), ("right", ".R")):
-        rows = [i for i, b in enumerate(c.main_bone) if b in ("foot" + bone, "shin" + bone)]
+    for foot, names in c.kind.ends.items():
+        rows = [i for i, b in enumerate(c.main_bone) if b in names]
         up = c.points[rows, 2].min() * CM if rows else 0
-        if up > max(FLOOR, low[0]): low = (up, f"the {side} foot floats {up:.1f} cm above the floor")
+        if up > max(FLOOR, low[0]): low = (up, f"the {foot} floats {up:.1f} cm above the floor")
     ranked = sorted(hits.values(), reverse=True)
     hit = ranked[0][0] if ranked else 0
     touching = "; ".join(text for depth, text in ranked[:4] if depth > DEPTH)
@@ -280,7 +284,8 @@ def run_checks(scene, budget, palette):
     unweighted = int((c.weights.sum(1) < .99).sum())
     tris = sum(len(o.data.loop_triangles) for o in (c.body, *c.gear.values()))
     lengths = {n: int(t.strips[0].action_frame_end) for n, t in c.tracks.items() if len(t.strips)}
-    wrong = [n for n in CLIPS if lengths.get(n) != CLIPS[n]]
+    clips = c.kind.clips
+    wrong = [n for n in clips if lengths.get(n) != clips[n]]
     short = c.rig["leg_shortfall"].to_dict()
     worst = max(short, key=short.get)
     return _motion_checks(c) + [
@@ -289,5 +294,5 @@ def run_checks(scene, budget, palette):
         _result("weights", unweighted == 0, unweighted, 0, "points", f"{unweighted} points follow no bone" if unweighted else "every point follows a bone"),
         _palette(c, palette),
         _result("triangles", tris <= budget, tris, budget, "triangles", f"{tris} of {budget} triangles"),
-        _result("clips", not wrong, len(wrong), 0, "clips", f"missing or wrong length: {', '.join(wrong)}" if wrong else "all seven clips are present"),
+        _result("clips", not wrong, len(wrong), 0, "clips", f"missing or wrong length: {', '.join(wrong)}" if wrong else f"all {len(clips)} clips are present"),
     ]

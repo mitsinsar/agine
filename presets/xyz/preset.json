@@ -16,5 +16,6 @@
     "Cut corners instead of sharp boxes. No thin spikes, wires or tiny details.",
     "Two or three main colors per character, plus skin and one small gold or red accent.",
     "Calm, simple faces: dark block eyes, thick brows, wedge nose, no mouth unless it matters."
-  ]
+  ],
+  "bodies": ["humanoid", "quadruped"]
 }

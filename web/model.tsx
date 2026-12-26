@@ -48,6 +48,7 @@ function Finished({ state, model }: { state: State; model: Model }) {
         </div>
         {act.error && <p className="problem" role="alert">{act.error}</p>}
         {v.problems.length > 0 ? <div className="problems"><strong>Problems that are left</strong><ul>{v.problems.map((p) => <li key={p}>{p}</li>)}</ul></div> : <p>All checks passed.</p>}
+        {v.weaponNote && <p className="hint">{v.weaponNote}</p>}
 
         <section>
           <h2>Change</h2>

@@ -43,13 +43,13 @@ export function readStyle(text: string): Style {
 }
 
 /** The app's rules for writing characters, with this preset's parts, style and colors in their places. */
-export function joinGuide(name: string, style: Style, text: string) {
+export function joinGuide(name: string, style: Style, text: string, base = "GUIDE.md") {
   const at = text.search(/^## Style\s*$/m), parts = text.search(/^## Shared parts\s*$/m);
   if (parts < 0 || at < 0 || at < parts) throw new Error('STYLE.md needs two sections, in this order: "## Shared parts" and "## Style"');
   const put: Record<string, string> = {
     NAME: name, PARTS: text.slice(parts, at).trim(), STYLE: text.slice(at).trim(), COLORS: Object.keys(style.palette).join(", "), BUDGET: style.triangle_budget.toLocaleString("en-US"),
   };
-  return readFileSync(join(ROOT, "presets/base/GUIDE.md"), "utf8").replace(/\{\{([A-Z]+)\}\}/g, (_, key: string) => put[key]!);
+  return readFileSync(join(ROOT, "presets/base", base), "utf8").replace(/\{\{([A-Z]+)\}\}/g, (_, key: string) => put[key]!);
 }
 
 export type PresetBuild = { jobDir: string; outDir: string; name: string; version: number; signal?: AbortSignal };
@@ -61,11 +61,12 @@ export async function buildPreset(o: PresetBuild): Promise<BuildResult> {
   if (missing.length) return no(`${missing.join(" and ")} ${missing.length === 1 ? "is" : "are"} missing`);
   const read = (f: string) => readFileSync(join(o.jobDir, f), "utf8");
   try {
-    const style = readStyle(read("style.json")), guide = joinGuide(o.name, style, read("STYLE.md"));
+    const style = readStyle(read("style.json")), guides = ["GUIDE.md", "QUADRUPED.md"].map((f) => [f, joinGuide(o.name, style, read("STYLE.md"), f)] as const);
     mkdirSync(to, { recursive: true });
-    const file: PresetFile = { name: o.name, version: o.version, ...style, bodies: ["humanoid"] };
+    const file: PresetFile = { name: o.name, version: o.version, ...style, bodies: ["humanoid", "quadruped"] };
     writeFileSync(join(to, "preset.json"), JSON.stringify(file, null, 2));
-    writeFileSync(join(to, "GUIDE.md"), guide);
+    for (const [f, guide] of guides) writeFileSync(join(to, f), guide);
+    cpSync(join(ROOT, "presets/base/animal.py"), join(to, "animal.py"));
     for (const [from, name] of [["parts.py", "parts.py"], ["STYLE.md", "STYLE.md"], ["slim.py", "example.py"], ["stocky.py", "stocky.py"]] as const) cpSync(join(o.jobDir, from), join(to, name));
     copyKit(to);
   } catch (e) { return no((e as Error).message); }

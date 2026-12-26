@@ -21,7 +21,7 @@ def inspect(blend, out, preset_dir):
     scene.frame_set(0)
     bpy.ops.export_scene.gltf(filepath=os.path.join(out, "character.glb"), export_format="GLB", export_animation_mode="NLA_TRACKS",
                               export_yup=True, export_cameras=False, export_lights=False)
-    render.render_all(scene, meta["weapon_type"], out)
+    render.render_all(scene, meta, out)
     report = {
         "ok": passed(results), "checks": results, "meta": meta,
         "triangles": next(c["value"] for c in results if c["id"] == "triangles"),

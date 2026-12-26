@@ -9,8 +9,8 @@ beforeEach(() => { home = realpathSync(mkdtempSync(join(tmpdir(), "agine-"))); p
 afterEach(() => rmSync(home, { recursive: true, force: true }));
 
 test("the built-in preset comes with its own copy of the kit", () => {
-  expect(presets.list()).toMatchObject([{ slug: "xyz", name: "XYZ", approved: { version: 1, bodies: ["humanoid"] } }]);
-  for (const f of ["preset.json", "GUIDE.md", "parts.py", "example.py", "kit/build.py", "kit/agine/motion.py"]) expect(existsSync(join(presets.dir("xyz", 1), f))).toBe(true);
+  expect(presets.list()).toMatchObject([{ slug: "xyz", name: "XYZ", approved: { version: 1, bodies: ["humanoid", "quadruped"] } }]);
+  for (const f of ["preset.json", "GUIDE.md", "parts.py", "example.py", "QUADRUPED.md", "animal.py", "kit/build.py", "kit/agine/quadruped.py", "kit/agine/motion.py"]) expect(existsSync(join(presets.dir("xyz", 1), f))).toBe(true);
   expect(existsSync(join(presets.dir("xyz", 1), "kit/tests"))).toBe(false);
 });
 

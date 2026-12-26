@@ -268,3 +268,36 @@ test("a character that needs another body stops and says so, and can be forced",
   expect(end.status).toBe("done");
   expect(prompts[0]!.prompt).toMatch(/human-shaped/);
 });
+
+test("a character may be four-legged where the preset can build it, and the choice is Claude's unless the user made it", async () => {
+  const open = await go(make({ description: "a wolf" }), [true, false], [built()]);
+  expect(open.prompts[0]!.prompt).toContain("reference/QUADRUPED.md");
+  expect(open.prompts[0]!.prompt).toContain("cannot.txt");
+  for (const f of ["QUADRUPED.md", "animal.py"]) expect(existsSync(join(open.prompts[0]!.cwd, "reference", f))).toBe(true);
+  const four = await go(make({ description: "a wolf", body: "quadruped" }), [true, false], [built()]);
+  expect(four.prompts[0]!.prompt).toMatch(/wants a four-legged/);
+  expect(four.prompts[0]!.prompt).not.toContain("cannot.txt");
+  const two = await go(make({ description: "a wolf", body: "humanoid" }), [true, false], [built()]);
+  expect(two.prompts[0]!.prompt).toMatch(/human-shaped/);
+  expect(two.prompts[0]!.prompt).not.toContain("QUADRUPED.md");
+});
+
+test("a refused character can go on as an animal", async () => {
+  const first = await go(make({ description: "a snake" }), [(o) => writeFileSync(join(o.cwd, "cannot.txt"), "A snake has no legs.")], []);
+  const { end, prompts } = await go({ ...first.end, body: "quadruped" }, [true, false], [built()]);
+  expect(end.status).toBe("done");
+  expect(prompts[0]!.prompt).toMatch(/four-legged.*QUADRUPED\.md/s);
+});
+
+test("a preset version from before animals does not mention them", async () => {
+  const old = join(home, "old");
+  mkdirSync(old);
+  for (const f of ["GUIDE.md", "example.py", "parts.py"]) writeFileSync(join(old, f), "x");
+  writeFileSync(join(old, "preset.json"), JSON.stringify({ name: "Old", version: 1 }));
+  const prompts: string[] = [];
+  const end = await continueJob(createJob({ description: "a wolf", presetDir: old, home }), { home, presetDir: old }, {
+    claude: async (o) => { prompts.push(o.prompt); writeFileSync(join(o.cwd, "cannot.txt"), "A wolf has four legs."); return { sessionId: "s", text: "", costUsd: 0 }; },
+  });
+  expect(end.status).toBe("needs_body");
+  expect(prompts[0]).not.toContain("QUADRUPED.md");
+});

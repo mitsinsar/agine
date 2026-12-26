@@ -3,11 +3,10 @@ import math, os
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
-from .motion import ATTACK_FOR, CLIPS
+from . import bodies
 
 VIEWS = {"front": 0, "three_quarter": 35, "side": 90, "back": 180}
 STILLS = [("idle", 0, a) for a in VIEWS.values()]
-ATTACK_FRAMES = {"attack_one_handed": (0, 14, 18, 21), "attack_heavy": (0, 22, 27, 30), "attack_bow": (0, 12, 34, 41), "attack_unarmed": (0, 8, 12, 17)}
 
 def _direction(azimuth):
     a = math.radians(-azimuth)
@@ -86,12 +85,12 @@ def _save(tiles, columns, path):
     im.save()
     bpy.data.images.remove(im)
 
-def render_all(scene, weapon_type, folder):
+def render_all(scene, meta, folder):
     rig = scene.objects["rig"]
     cam, lights = _setup(scene)
-    attack = ATTACK_FOR[weapon_type]
-    motion = [(clip, f, az) for clip in ("walk", "run") for f, az in zip((0, CLIPS[clip] // 4, CLIPS[clip] // 2, CLIPS[clip] * 3 // 4), (90, 35, 90, 35))]
-    motion += [(attack, f, 35) for f in ATTACK_FRAMES[attack]]
+    attack, clips = bodies.attack_of(meta), bodies.of(meta).clips
+    motion = [(clip, f, az) for clip in ("walk", "run") for f, az in zip((0, clips[clip] // 4, clips[clip] // 2, clips[clip] * 3 // 4), (90, 35, 90, 35))]
+    motion += [(attack, f, 35) for f in bodies.ATTACK_FRAMES[attack]]
     _save(_shoot(scene, rig, cam, lights, STILLS, 400, folder), 4, os.path.join(folder, "still.png"))
     _save(_shoot(scene, rig, cam, lights, motion, 400, folder), 4, os.path.join(folder, "motion.png"))
     _save(_shoot(scene, rig, cam, lights, [("idle", 0, 35)], 512, folder), 1, os.path.join(folder, "thumb.png"))

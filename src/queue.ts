@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { continueJob, createChange, createJob, createPresetChange, createPresetJob, isPreset, jobDir, saveJob, type Image, type JobState, type Tools } from "./job.ts";
+import { bodiesOf, continueJob, createChange, createJob, createPresetChange, createPresetJob, isPreset, jobDir, saveJob, type Image, type JobState, type Tools } from "./job.ts";
 import type { Library } from "./library.ts";
 import { presetSources } from "./preset-build.ts";
 import { slugOf, type Presets } from "./presets.ts";
@@ -8,6 +8,8 @@ import { slugOf, type Presets } from "./presets.ts";
 const ENDED = new Set(["done", "done_with_problems"]);
 
 /** Runs jobs one at a time. The files on disk are the record, so the app can stop at any moment. */
+function checkBody(body: string | undefined, allowed: string[]) { if (body !== undefined && !allowed.includes(body)) throw new Error("This preset cannot make that body."); }
+
 export class Queue {
   private home: string;
   private library: Library;
@@ -54,8 +56,9 @@ export class Queue {
   get held() { return [...this.jobs.values()].find((j) => j.status === "paused")?.message; }
 
   create(o: { preset: string; description: string; images?: Image[]; body?: string; requestId?: string }) {
-    const p = this.presets.latest(o.preset);
-    return this.repeated(o.requestId) ?? this.add(createJob({ ...o, home: this.home, presetDir: this.presets.dir(p.slug, p.version) }));
+    const p = this.presets.latest(o.preset), presetDir = this.presets.dir(p.slug, p.version);
+    checkBody(o.body, bodiesOf(presetDir));
+    return this.repeated(o.requestId) ?? this.add(createJob({ ...o, home: this.home, presetDir }));
   }
 
   change(o: { model: string; version: number; request: string; images?: Image[]; requestId?: string }) {
@@ -92,6 +95,7 @@ export class Queue {
   continue(id: string, more: { body?: string } = {}) {
     const job = this.jobs.get(id);
     if (!job || !["paused", "interrupted", "failed", "needs_body"].includes(job.status)) throw new Error("This job cannot be continued.");
+    checkBody(more.body, job.bodies ?? ["humanoid"]);
     this.put({ ...job, ...more, status: "queued", resume: job.status });
     this.next();
   }

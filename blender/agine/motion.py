@@ -260,38 +260,44 @@ def _style(style):
         out[k] = v
     return out
 
-def _fit(fit):
-    out = dict(FIT_DEFAULT)
+def _fit(fit, limits=FIT, default=FIT_DEFAULT):
+    out = dict(default)
     for k, v in (fit or {}).items():
-        if k not in FIT: raise ValueError(f"unknown fit setting '{k}'. Use: {', '.join(FIT)}")
-        lo, hi = FIT[k]
+        if k not in limits: raise ValueError(f"unknown fit setting '{k}'. Use: {', '.join(limits)}")
+        lo, hi = limits[k]
         if not lo <= v <= hi: raise ValueError(f"fit setting {k} is {v}, but must be from {lo} to {hi}")
         out[k] = v
     return out
 
-def _frames(b, clip, m, fit, weapon):
-    """Solve a whole clip, lowering the hips just enough that no leg has to stretch."""
-    n, drop = CLIPS[clip], 0
+def lowered(n, solved):
+    """Solve a whole clip, lowering the hips just enough that no leg has to stretch. solved(phase, drop) -> (rotations, offset, shortfall)."""
+    drop = 0
     while True:
-        out = []
-        for f in range(n + 1):
-            P = POSES[clip](f / n, m, b, fit)
-            P["move"] = (P["move"][0], P["move"][1], P["move"][2] - drop)
-            P["wrist_fit"] = fit["grip_angle" if clip.startswith("attack") else "carry_angle"]
-            out.append(solve(b, P, fit, weapon))
+        out = [solved(f / n, drop) for f in range(n + 1)]
         short = max(x[2] for x in out)
         if short <= 1e-6 or drop >= .3: return out, short
         drop += .01
 
+def _frames(b, clip, m, fit, weapon):
+    def solved(p, drop):
+        P = POSES[clip](p, m, b, fit)
+        P["move"] = (P["move"][0], P["move"][1], P["move"][2] - drop)
+        P["wrist_fit"] = fit["grip_angle" if clip.startswith("attack") else "carry_angle"]
+        return solve(b, P, fit, weapon)
+    return lowered(CLIPS[clip], solved)
+
 def animate(armature, b, fit=None, motion=None, weapon=None):
     """weapon: its points relative to the grip, business end toward -Y, so long ones do not swing through the ground."""
     m, fit = _style(motion), _fit(fit)
+    write_clips(armature, CLIPS, lambda clip: _frames(b, clip, m, fit, weapon), GAIT, m, b)
+
+def write_clips(armature, clips, frames_of, gait, m, b):
     data = armature.animation_data_create()
     rest = {x.name: x.matrix_local.to_3x3() for x in armature.data.bones}
     for pb in armature.pose.bones: pb.rotation_mode = "QUATERNION"
     shortfall = {}
-    for clip in CLIPS:
-        frames, shortfall[clip] = _frames(b, clip, m, fit, weapon)
+    for clip in clips:
+        frames, shortfall[clip] = frames_of(clip)
         action = bpy.data.actions.new(clip)
         data.action = action
         previous = {}
@@ -313,4 +319,4 @@ def animate(armature, b, fit=None, motion=None, weapon=None):
     data.action = None
     for pb in armature.pose.bones: pb.matrix_basis = Matrix()
     armature["leg_shortfall"] = shortfall
-    armature["speeds"] = {k: 2 * g["stride"] * m["stride"] * b["leg"] / (g["stance"] * CLIPS[k] / FPS) for k, g in GAIT.items()}
+    armature["speeds"] = {k: 2 * g["stride"] * m["stride"] * b["leg"] / (g["stance"] * clips[k] / FPS) for k, g in gait.items()}

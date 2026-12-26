@@ -136,3 +136,9 @@ test("listeners hear about changes", async () => {
   await until(() => library.list().length === 1);
   expect(heard).toBeGreaterThan(3);
 });
+
+test("only bodies the preset can build are accepted", async () => {
+  const queue = open();
+  expect(() => queue.create({ preset: "xyz", description: "x", body: "snake" })).toThrow(/body/i);
+  expect(queue.create({ preset: "xyz", description: "x", body: "quadruped" })).toMatchObject({ body: "quadruped", bodies: ["humanoid", "quadruped"] });
+});

@@ -72,6 +72,7 @@ export class Viewer {
     if (found) this.mixer?.clipAction(found).play();
   }
 
+  get hasGear() { return this.gear.length > 0; }
   showGear(shown: boolean) { this.gearShown = shown; for (const g of this.gear) g.visible = shown; }
 
   private frame = (time: number) => {

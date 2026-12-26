@@ -13,7 +13,7 @@ export type JobState = {
   id: string; kind: "create" | "change" | "preset" | "preset_change"; created: string; status: Status;
   /** The job whose folder Claude works in. A conversation can only be resumed from the folder it began in. */
   workJob: string; modelId?: string; requestId?: string;
-  description: string; request?: string; fromVersion?: number; images: string[]; body?: string;
+  description: string; request?: string; fromVersion?: number; images: string[]; body?: string; bodies?: string[];
   /** For a preset job, the preset it makes. */
   preset: string; presetVersion: number; presetName?: string;
   sessionId?: string; sessionCost: number; costBefore: number;
@@ -46,7 +46,7 @@ export function saveJob(home: string, job: JobState) {
 export function createJob(o: CreateOptions): JobState {
   if (!o.description.trim() && !o.images?.length) throw new Error("Describe the character first, or add an image.");
   const id = jobId(o.description || "from-images");
-  return write(o, { id, kind: "create", workJob: id, description: o.description, ...(o.body ? { body: o.body } : {}), sessionCost: 0, costBefore: 0 });
+  return write(o, { id, kind: "create", workJob: id, description: o.description, ...(o.body ? { body: o.body } : {}), bodies: bodiesOf(o.presetDir), sessionCost: 0, costBefore: 0 });
 }
 
 /** A change to a finished character. It starts from the script of the version the owner is looking at. */
@@ -108,6 +108,7 @@ export async function continueJob(start: JobState, o: JobContext, overrides: Par
   const { claude, build, buildPreset, maxBuilds, maxMs } = { ...defaults, ...overrides };
   const { message: _, resume, ...rest } = structuredClone(start), from = resume ?? start.status, job: JobState = { ...rest, status: "running" };
   const own = jobDir(o.home, job.id), dir = jobDir(o.home, job.workJob), script = join(dir, "character.py"), cannot = join(dir, "cannot.txt");
+  if (!isPreset(job)) job.bodies = bodiesOf(o.presetDir);
   const forPreset = isPreset(job), changing = job.kind === "change" || job.kind === "preset_change", thing = forPreset ? "style" : "character";
   if (forPreset) preparePreset(dir, o.presetDir); else prepare(dir, o.presetDir);
   rmSync(cannot, { force: true });
@@ -133,7 +134,7 @@ export async function continueJob(start: JobState, o: JobContext, overrides: Par
   const signal = o.signal ? AbortSignal.any([o.signal, timeUp]) : timeUp;
   // what was built last; anything newer in the folder still has to be built
   let source = last() ? text(join(roundDir(last()!.n), forPreset ? "source.json" : "character.py")) : changing ? text(join(own, forPreset ? "base.json" : "base.py")) : undefined;
-  let prompt = from === "needs_body" && job.sessionId ? insistPrompt() : nextPrompt(job), reminded = false;
+  let prompt = from === "needs_body" && job.sessionId ? insistPrompt(job) : nextPrompt(job), reminded = false;
   let written = read() !== source;
   try {
     while (job.rounds.length < maxBuilds) {
@@ -245,10 +246,14 @@ function describe(r: Round) {
 }
 
 /** The job folder, with copies of what Claude reads. The build never uses these copies. */
+/** The bodies a preset version can build. Versions from before animals do not say. */
+export const bodiesOf = (presetDir: string): string[] => JSON.parse(readFileSync(join(presetDir, "preset.json"), "utf8")).bodies ?? ["humanoid"];
+
 function prepare(dir: string, presetDir: string) {
   const reference = join(dir, "reference");
   mkdirSync(join(reference, "agine"), { recursive: true });
-  for (const f of ["GUIDE.md", "example.py", "parts.py"]) cpSync(join(presetDir, f), join(reference, f));
+  const animals = bodiesOf(presetDir).includes("quadruped") ? ["QUADRUPED.md", "animal.py"] : [];
+  for (const f of ["GUIDE.md", "example.py", "parts.py", ...animals]) cpSync(join(presetDir, f), join(reference, f));
   for (const f of ["mesh.py", "palette.py", "rig.py"]) cpSync(join(KIT, "agine", f), join(reference, "agine", f));
 }
 
