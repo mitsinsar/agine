@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { usedColors } from "../src/colors.ts";
 import { contrast, tones } from "../web/rooms.ts";
 import { lines } from "../site/build.ts";
-import { REPO } from "../site/config.ts";
+import { ADDRESS, REPO } from "../site/config.ts";
 import { counts } from "../site/counts.ts";
 import { assign, inside, ranks, shapes, walkingSpeed, type Point } from "../site/flight.ts";
 import { KNIGHT, MODELS } from "../site/models.ts";
@@ -62,7 +62,7 @@ describe("the page", () => {
     for (const hex of ["#47705d", "#a94937"]) { expect(html).toContain(tones(hex)[0]); for (const t of tones(hex)) expect(contrast(t, "#ffffff")).toBeGreaterThanOrEqual(4.5); }
   });
   it("loads nothing from elsewhere", () => {
-    expect([...html.matchAll(/(?:src|href)="(https?:[^"]+)"/g)].map((m) => m[1]).sort()).toEqual(["https://code.claude.com", "https://nodejs.org", "https://www.blender.org"]);
+    expect([...html.matchAll(/(?:src|href)="(https?:[^"]+)"/g)].map((m) => m[1]).filter((at) => at !== ADDRESS).sort()).toEqual(["https://code.claude.com", "https://nodejs.org", "https://www.blender.org"]);
     expect(html).not.toMatch(/(?:src|href)="\//);
     expect(readFileSync("site/style.css", "utf8")).not.toMatch(/url\("(?:https?:|\/)/);
   });
