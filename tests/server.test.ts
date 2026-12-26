@@ -53,6 +53,16 @@ test("from a description to a saved model", async () => {
   expect((await state()).models).toEqual([]);
 });
 
+test("new colors over the address the page uses", async () => {
+  const m = await made(), at = `/api/models/${m.id}/versions/1/colors`;
+  expect((await call("GET", at)).status).toBe(400);                                       // the stand-in for a model file cannot be read
+  expect((await call("GET", "/api/models/none/versions/1/colors")).status).toBe(404);
+  expect((await call("POST", at, { colors: { body: { nope: "112233" } } })).status).toBe(400); expect((await call("POST", at, {})).status).toBe(400);
+  expect((await call("POST", at, { colors: { body: { skin: "112233" } } })).status).toBe(200);
+  await until(async () => { const s = await state(); return s.models[0].versions.length === 2 && !s.jobs.length; });
+  expect((await state()).models[0]).toMatchObject({ current: 2, versions: [{}, { status: "saved", colors: { body: { skin: "112233" } } }] });
+});
+
 test("a draft can be discarded", async () => {
   const m = await made();
   expect((await call("POST", `/api/models/${m.id}/versions/1/discard`, {})).status).toBe(200);

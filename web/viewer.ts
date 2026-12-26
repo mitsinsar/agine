@@ -1,10 +1,13 @@
 import * as THREE from "three";
+import type { Colors, Part } from "../src/colors.ts";
 import { ROLES } from "../src/demos.ts";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
 export type Slot = "weapon" | "shield";
 /** What a slot shows: its own gear, nothing, or the item at an address. */
 export type Held = string | "none" | undefined;
+/** The preset's colors, what is painted over them, and the one color to point out. */
+export type Paint = { palette: Record<string, string>; colors: Colors; lit?: { part: Part; name: string } };
 /** Where a figure stands on the canvas, in pixels. It may swing its arms past this. */
 export type Box = { x: number; y: number; w: number; h: number };
 export const VIEW = 20;
@@ -25,6 +28,7 @@ export class Figure {
   private clip = "idle"; private gearShown = true; private closed = false; private wanted = 0; private changed: () => void;
   private slots = new Map<Slot, { bone: THREE.Object3D; own: THREE.Object3D[]; place: THREE.Matrix4 }>(); private held = new Map<Slot, THREE.Object3D>(); private wish: Partial<Record<Slot, Held>> = {}; private shows: Partial<Record<Slot, Held>> = {};
   private edges = false; private lines: THREE.Mesh[] = []; private colors?: Record<string, string>; private paint?: THREE.Texture;
+  private painting?: Paint; private parts = new Map<Part, { meshes: THREE.Mesh[]; wide: number; paint?: THREE.Texture }>();
 
   constructor(changed = () => {}) {
     this.changed = changed;
@@ -59,6 +63,7 @@ export class Figure {
       }
       if ((o as THREE.Mesh).isMesh) sharp(o as THREE.Mesh);
     });
+    this.sortParts();
     const box = new THREE.Box3().setFromObject(this.root), s = box.getSize(new THREE.Vector3()), across = Math.hypot(s.x, s.z);
     // characters swing their arms and weapons, so they get room; an item fills the view
     this.size = this.clips.length ? { height: Math.max(.6, box.max.y), width: Math.max(1.2, s.x, s.z) } : { height: Math.max(.05, box.max.y), width: Math.max(.05, across) };
@@ -84,6 +89,7 @@ export class Figure {
     this.sun.shadow.normalBias = far * .008;
     this.scene.add(this.root);
     this.recolor(this.colors);
+    this.repaint(this.painting);
     this.showEdges(this.edges);
     this.showGear(this.gearShown);
     this.play(this.clip);
@@ -142,6 +148,34 @@ export class Figure {
     this.paint?.dispose();
     this.paint = paletteOf(Object.keys(ROLES).map((r) => colors[r] ?? ROLES[r]!));
     this.root.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m?.map) { if (m.map !== this.paint) m.map.dispose(); m.map = this.paint!; m.needsUpdate = true; } });
+  }
+
+  /** Which meshes belong to the body and which to its gear. Each part gets materials of its own, so it can be painted alone. */
+  private sortParts() {
+    this.parts.clear();
+    const own = new Map<THREE.Object3D, Part>();
+    for (const [slot, { own: things }] of this.slots) for (const t of things) t.traverse((o) => { own.set(o, slot); });
+    this.root!.traverse((o) => {
+      const mesh = o as THREE.Mesh, map = mesh.isMesh ? (mesh.material as THREE.MeshStandardMaterial).map : undefined;
+      if (!map) return;
+      const part = own.get(o) ?? (this.clips.length ? "body" : "item"), known = this.parts.get(part) ?? { meshes: [], wide: (map.image as { width: number }).width };
+      mesh.material = (mesh.material as THREE.Material).clone();
+      known.meshes.push(mesh);
+      this.parts.set(part, known);
+    });
+  }
+
+  /** Shows the model in other colors, without changing its file. See blender/recolor.py for the columns. */
+  repaint(painting?: Paint) {
+    this.painting = painting;
+    if (!painting) return;
+    const { palette, colors, lit } = painting, names = Object.keys(palette);
+    for (const [part, p] of this.parts) {
+      const hex = (name: string) => { const c = colors[part]?.[name] ?? palette[name]!; return !lit || (lit.part === part && lit.name === name) ? c : dim(c); };
+      const old = p.paint, paint = p.paint = paletteOf(Array.from({ length: p.wide }, (_, i) => hex(names[i % names.length]!)));
+      for (const m of p.meshes) { const material = m.material as THREE.MeshStandardMaterial; if (!old) material.map?.dispose(); material.map = paint; material.needsUpdate = !old; }
+      old?.dispose();
+    }
   }
 
   /** Draws the edges of every triangle over the model. They follow the animation. */
@@ -276,6 +310,8 @@ function paletteOf(colors: string[]) {
   t.needsUpdate = true;
   return t;
 }
+
+const dim = (hex: string) => new THREE.Color(`#${hex}`).lerp(new THREE.Color("#8d929c"), .82).getHexString();
 
 /** Palette colors must not mix with their neighbors, and moving parts must not disappear at the edge of the picture. */
 function sharp(mesh: THREE.Mesh) {

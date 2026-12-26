@@ -1,6 +1,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import type { Colors } from "./colors.ts";
 import { KIT, ROOT } from "./paths.ts";
 import { runProcess } from "./process.ts";
 
@@ -14,7 +15,7 @@ export type Report = {
 };
 export type BuildError = { type: string; message: string; line?: number };
 export type BuildResult = { ok: true; dir: string; report: Report } | { ok: false; error: BuildError };
-export type BuildOptions = { jobDir: string; outDir: string; presetDir: string; /** Builds <jobDir>/item.py: a weapon, shield or item on its own. */ item?: boolean; signal?: AbortSignal; timeoutMs?: number };
+export type BuildOptions = { jobDir: string; outDir: string; presetDir: string; /** Builds <jobDir>/item.py: a weapon, shield or item on its own. */ item?: boolean; /** Painted over the preset's colors. */ colors?: Colors; /** Takes <jobDir>/character.blend as it is instead of building it again. */ finished?: boolean; signal?: AbortSignal; timeoutMs?: number };
 
 // the program itself, not the Homebrew wrapper script, so the sandbox can forbid starting anything else
 export const BLENDER = "/Applications/Blender.app/Contents/MacOS/Blender";
@@ -28,16 +29,18 @@ export async function buildAndInspect(o: BuildOptions): Promise<BuildResult> {
   mkdirSync(o.outDir, { recursive: true });
   const kit = realpathSync(KIT), own = join(o.presetDir, "kit"), buildKit = !o.item && existsSync(own) ? realpathSync(own) : kit;       // an approved preset keeps its own
   const out = realpathSync(o.outDir), preset = realpathSync(o.presetDir), blend = join(out, "character.blend");
-  copyFileSync(join(o.jobDir, scriptName(o.item)), join(out, "character.py"));
-  const steps = [
-    { name: "build", kit: buildKit, args: ["-P", join(buildKit, o.item ? "build_item.py" : "build.py"), "--", out, preset], makes: blend },
+  copyFileSync(join(o.jobDir, o.finished ? "character.py" : scriptName(o.item)), join(out, "character.py"));
+  if (o.finished) copyFileSync(join(o.jobDir, "character.blend"), blend);
+  const steps: { name: string; kit: string; args: string[]; makes?: string }[] = [
+    ...(o.finished ? [] : [{ name: "build", kit: buildKit, args: ["-P", join(buildKit, o.item ? "build_item.py" : "build.py"), "--", out, preset], makes: blend }]),
+    ...(o.colors ? [{ name: "recolor", kit, args: ["--disable-autoexec", "-P", join(kit, "recolor.py"), "--", blend, preset, JSON.stringify(o.colors)] }] : []),
     { name: "inspect", kit, args: ["--disable-autoexec", "-P", join(kit, o.item ? "inspect_item.py" : "inspect_blend.py"), "--", blend, out, preset], makes: join(out, "report.json") },
   ];
   for (const step of steps) {
-    rmSync(step.makes, { force: true, recursive: true });          // also anything the generated code may have put there
+    if (step.makes) rmSync(step.makes, { force: true, recursive: true });          // also anything the generated code may have put there
     const error = await blender(step.name, step.args, out, preset, step.kit, o);
     if (error) return { ok: false, error };
-    if (!existsSync(step.makes)) return { ok: false, error: { type: "Crash", message: "Blender stopped before it finished" } };
+    if (step.makes && !existsSync(step.makes)) return { ok: false, error: { type: "Crash", message: "Blender stopped before it finished" } };
   }
   return { ok: true, dir: out, report: JSON.parse(readFileSync(join(out, "report.json"), "utf8")) };
 }

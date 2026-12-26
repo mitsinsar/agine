@@ -309,8 +309,11 @@ def _loose(c):
     return _result("loose_parts", not notes, len(notes), 0, "groups", "; ".join(notes[:4]) + more or "every part is attached")
 
 def palette_used(objects, palette):
+    """An image that was painted has the preset's columns several times, see recolor.py."""
     n, bad = len(palette), 0
     for ob in objects:
+        wide = next(x.image.size[0] for m in ob.data.materials for x in m.node_tree.nodes if x.type == "TEX_IMAGE")
+        n = wide if wide % len(palette) == 0 else len(palette)
         uv = ob.data.uv_layers[0].uv
         for poly in ob.data.polygons:
             for l in poly.loop_indices:

@@ -1,19 +1,20 @@
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { bodiesOf, continueJob, createChange, createJob, createPresetChange, createGearJob, createPresetJob, isPreset, jobDir, passed, saveJob, type GearTriangles, type Image, type JobState, type Tools } from "./job.ts";
+import { bodiesOf, continueJob, createChange, createJob, createPresetChange, createColorsJob, createGearJob, createPresetJob, isPreset, isQuick, jobDir, passed, saveJob, type GearTriangles, type Image, type JobState, type Tools } from "./job.ts";
+import { describeColors, readColors, sameColors, type Colors } from "./colors.ts";
 import { withGear, type Gear } from "./gear.ts";
 import type { Library, Model } from "./library.ts";
 import { presetSources } from "./preset-build.ts";
 import { isItemKind, type Options, type PresetOptions } from "./options.ts";
 import { slugOf, type Presets } from "./presets.ts";
 
-type Lane = "claude" | "gear";
-const laneOf = (j: JobState): Lane => j.kind === "gear" ? "gear" : "claude";
+type Lane = "claude" | "quick";
+const laneOf = (j: JobState): Lane => isQuick(j) ? "quick" : "claude";
 const ENDED = new Set(["done", "done_with_problems"]);
 
 function checkBody(body: string | undefined, allowed: string[]) { if (body !== undefined && !isItemKind(body) && !allowed.includes(body)) throw new Error("This preset cannot make that body."); }
 
-/** Runs jobs one at a time, except that new gear, which needs no Claude, does not wait for the others. The files on disk are the record, so the app can stop at any moment. */
+/** Runs jobs one at a time, except that new gear and colors, which need no Claude, do not wait for the others. The files on disk are the record, so the app can stop at any moment. */
 export class Queue {
   private home: string;
   private library: Library;
@@ -35,7 +36,7 @@ export class Queue {
       let job: JobState;
       try { job = JSON.parse(readFileSync(join(root, id, "job.json"), "utf8")); } catch { continue; }
       if (!job.kind || job.id !== id || job.filed) continue;                 // made by the command line, or already dealt with
-      if (job.status === "running") saveJob(this.home, job = { ...job, status: job.kind === "gear" ? "queued" : "interrupted" });
+      if (job.status === "running") saveJob(this.home, job = { ...job, status: isQuick(job) ? "queued" : "interrupted" });
       this.jobs.set(id, job);
       if (ENDED.has(job.status)) this.file(job);
     }
@@ -76,7 +77,7 @@ export class Queue {
     const request = o.request.trim() || !o.triangles ? o.request : `Use about ${o.triangles.toLocaleString("en-US")} triangles.`;
     // the new request may take the weapon away or change it, so what was chosen at the start is no longer checked
     const { weapon: _, shield: __, held: ___, ...options } = v.options ?? {};
-    return this.add(createChange({ ...o, request, triangles: o.triangles ?? v.target, limit: v.limit, gear: v.gear, ...(Object.keys(options).length ? { options } : {}), ...(isItemKind(v.body) ? { body: v.body } : {}), home: this.home, presetDir: this.presets.dir(m.preset, m.presetVersion), preset: m.preset, script, model: m }));
+    return this.add(createChange({ ...o, request, triangles: o.triangles ?? v.target, limit: v.limit, gear: v.gear, colors: v.colors, ...(Object.keys(options).length ? { options } : {}), ...(isItemKind(v.body) ? { body: v.body } : {}), home: this.home, presetDir: this.presets.dir(m.preset, m.presetVersion), preset: m.preset, script, model: m }));
   }
 
   /** Puts weapons, shields and items from the library into a character's hands, as a new version. */
@@ -94,14 +95,38 @@ export class Queue {
     let limit = Math.max(usual, v.triangles);
     for (const [slot, g] of [["weapon", weapon], ["shield", shield]] as const) if (g !== undefined) { limit += (g?.triangles ?? 0) - (gear[slot] ?? 0); gear[slot] = g?.triangles ?? 0; }
     const what = [weapon ? `${weapon.name} in the hand` : weapon === null && "nothing in the hand", shield ? `${shield.name} on the arm` : shield === null && "no shield"].filter(Boolean).join(", ");
+    const colors: Colors = { ...v.colors };                                            // what is in the hand brings its own
+    for (const [slot, g] of [["weapon", weapon], ["shield", shield]] as const) if (g !== undefined) { delete colors[slot]; if (g?.colors) colors[slot] = g.colors; }
     const { weapon: _, shield: __, ...options } = v.options ?? {};                   // no longer what was chosen when it was made
     return this.add(createGearJob({
-      home: this.home, presetDir, preset: m.preset, model: m, version: v.n, request: what[0]!.toUpperCase() + what.slice(1), limit, gear,
+      home: this.home, presetDir, preset: m.preset, model: m, version: v.n, request: what[0]!.toUpperCase() + what.slice(1), limit, gear, ...(Object.keys(colors).length ? { colors } : {}),
       script: withGear(this.library.script(m.id, v.n), { weapon, shield }), ...(Object.keys(options).length ? { options } : {}), ...(o.requestId ? { requestId: o.requestId } : {}),
     }));
   }
 
-  private take(who: Model, slot: "weapon" | "shield", id?: string): (Gear & { triangles: number }) | null | undefined {
+  /** The preset's colors, and those each part of a version shows. */
+  colorsOf(model: string, version: number) {
+    const palette = this.paletteOf(this.library.get(model));
+    return { palette, parts: this.library.colorsUsed(model, version, palette) };
+  }
+  private paletteOf(m: Model): Record<string, string> { return JSON.parse(readFileSync(join(this.presets.dir(m.preset, m.presetVersion), "preset.json"), "utf8")).palette; }
+
+  /** Paints a finished model in other colors, as a new version. What is left out gets the preset's color. */
+  recolor(o: { model: string; version: number; colors: unknown; requestId?: string }) {
+    const again = this.repeated(o.requestId);
+    if (again) return again;
+    const m = this.library.get(o.model), v = m.versions.find((v) => v.n === o.version);
+    if (!v) throw new Error(`There is no version ${o.version}.`);
+    const colors = readColors(o.colors, this.paletteOf(m));
+    if (sameColors(colors, v.colors)) throw new Error("Change a color first.");
+    if ([...this.jobs.values()].some((j) => j.modelId === m.id)) throw new Error("A change to this model is already in progress. Finish or cancel it first.");
+    return this.add(createColorsJob({
+      home: this.home, presetDir: this.presets.dir(m.preset, m.presetVersion), preset: m.preset, model: m, version: v.n, versionDir: this.library.versionDir(m.id, v.n), body: v.body, colors, request: describeColors(v.colors, colors),
+      ...(v.target ? { triangles: v.target } : {}), ...(v.limit ? { limit: v.limit } : {}), ...(v.gear ? { gear: v.gear } : {}), ...(v.options ? { options: v.options } : {}), ...(o.requestId ? { requestId: o.requestId } : {}),
+    }));
+  }
+
+  private take(who: Model, slot: "weapon" | "shield", id?: string): (Gear & { triangles: number; colors?: Record<string, string> }) | null | undefined {
     if (!id) return;
     if (id === "none") return null;
     const m = this.library.get(id), v = m.versions.find((v) => v.n === m.current)!;
@@ -109,7 +134,7 @@ export class Queue {
     if (slot === "shield" && v.body !== "shield") throw new Error(`${m.name} is not a shield.`);
     if (slot === "weapon" && v.body === "shield") throw new Error(`${m.name} is a shield, so it goes on the other arm.`);
     if (m.preset !== who.preset) throw new Error(`${m.name} belongs to another preset.`);
-    return { name: m.name, script: this.library.script(id, v.n), triangles: v.triangles, ...(v.weapon ? { type: v.weapon } : {}) };
+    return { name: m.name, script: this.library.script(id, v.n), triangles: v.triangles, ...(v.weapon ? { type: v.weapon } : {}), ...(v.colors?.item ? { colors: v.colors.item } : {}) };
   }
 
   createPreset(o: { name: string; description: string; images?: Image[]; options?: PresetOptions; requestId?: string }) {
@@ -176,7 +201,7 @@ export class Queue {
   private repeated(requestId?: string) { return requestId ? [...this.jobs.values()].find((j) => j.requestId === requestId) : undefined; }
   private add(job: JobState) { this.jobs.set(job.id, job); this.changed(); this.next(); return job; }
   private put(job: JobState) { saveJob(this.home, job); this.jobs.set(job.id, job); this.changed(); }
-  private close(job: JobState) { if (job.kind === "gear") rmSync(jobDir(this.home, job.id), { recursive: true, force: true }); else saveJob(this.home, { ...job, filed: true }); this.jobs.delete(job.id); this.steps.delete(job.id); this.changed(); }
+  private close(job: JobState) { if (isQuick(job)) rmSync(jobDir(this.home, job.id), { recursive: true, force: true }); else saveJob(this.home, { ...job, filed: true }); this.jobs.delete(job.id); this.steps.delete(job.id); this.changed(); }
 
   private file(job: JobState) {
     try { if (isPreset(job)) this.presets.addDraft(job); else this.library.addVersion(job); this.close(job); }
@@ -189,7 +214,7 @@ export class Queue {
   }
 
   private next() {
-    for (const lane of ["claude", "gear"] as const) this.nextIn(lane);
+    for (const lane of ["claude", "quick"] as const) this.nextIn(lane);
   }
 
   private nextIn(lane: Lane) {

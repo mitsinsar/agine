@@ -195,6 +195,18 @@ button.choose:hover:not(:disabled) { background: none; color: var(--text); }
 .ask .triangles { padding: 6px 12px 12px; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: start; }
 .pair .select:not(.stacked) select { height: 52px; font-size: 16px; }
+.paints { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; }
+.paints h3 { grid-column: 1 / -1; margin: 4px 0 0; font-size: 14px; font-weight: 500; color: var(--mute); }
+.paint { display: flex; align-items: center; min-width: 0; min-height: 44px; border-radius: 10px; background: var(--raised); }
+.paint:hover { background: var(--hover); }
+.paint label { flex: 1; display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 44px; padding: 0 4px 0 10px; font-weight: 500; line-height: 1.2; cursor: pointer; }
+.paint span { overflow-wrap: anywhere; }
+.paint input { appearance: none; flex: none; width: 24px; height: 24px; padding: 0; border: 0; background: none; clip-path: polygon(24% 0, 100% 0, 100% 76%, 76% 100%, 0 100%, 0 24%); cursor: pointer; }
+.paint input::-webkit-color-swatch-wrapper { padding: 0; }
+.paint input::-webkit-color-swatch { border: 0; }
+.paint:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.paint button { flex: none; width: 34px; min-height: 44px; padding: 0; background: none; color: var(--mute); }
+.paint button:hover { background: none; color: var(--text); }
 .problems { display: grid; gap: 6px; }
 .problems strong { color: var(--accent); }
 .problems ul { padding-left: 18px; list-style: disc; }

@@ -17,7 +17,7 @@ export function useAction() {
 
 const ICONS = {
   search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14M16 16l4.5 4.5", down: "m6 9 6 6 6-6", check: "m5 12.5 4.5 4.5L19 7.5", plus: "M12 5v14M5 12h14", close: "M6 6l12 12M18 6 6 18", menu: "M4 6h16M4 12h16M4 18h16",
-  pencil: "M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19zM14.5 6.5l3 3", image: "M20 11v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7M18 3v6M15 6h6M4 17l4.5-4.5L16 20M9 9h.01", triangle: "M12 4.5 21 20H3z",
+  pencil: "M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19zM14.5 6.5l3 3", image: "M20 11v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7M18 3v6M15 6h6M4 17l4.5-4.5L16 20M9 9h.01", triangle: "M12 4.5 21 20H3z", undo: "M9 6 4.5 10.5 9 15M5 10.5h9a5 5 0 0 1 0 10h-3",
 };
 export const Icon = ({ name }: { name: keyof typeof ICONS }) => <svg className="icon" viewBox="0 0 24 24" aria-hidden><path d={ICONS[name]} /></svg>;
 export const Logo = () => <svg className="logo" viewBox="0 0 28 28" aria-hidden><path fill="#ff9a7a" d="M14 1 1 27l13-8z" /><path fill="#f2603a" d="m14 1 13 26-13-8z" /><path fill="#b53a1c" d="m1 27 13-8 13 8z" /></svg>;

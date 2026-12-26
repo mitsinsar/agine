@@ -3,12 +3,13 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameS
 import { join } from "node:path";
 import { promisify } from "node:util";
 import type { Report } from "./blender.ts";
+import { usedColors, type Colors, type Used } from "./colors.ts";
 import { jobDir, type GearTriangles, type JobState } from "./job.ts";
 import type { Options } from "./options.ts";
 
 export type Version = {
   n: number; status: "draft" | "saved"; created: string; jobId: string; request?: string; note?: string; weapon: string; body: string; weaponNote?: string; /** For an item: whether a character can hold it. */ held?: boolean;
-  problems: string[]; triangles: number; /** What the owner chose. */ target?: number; options?: Options; /** The most it could have, when its gear needs more than usual. */ limit?: number; gear?: GearTriangles; height: number; speeds?: { walk: number; run: number }; rounds: number; seconds: number; costUsd: number;
+  problems: string[]; triangles: number; /** What the owner chose. */ target?: number; options?: Options; /** The most it could have, when its gear needs more than usual. */ limit?: number; gear?: GearTriangles; /** What the owner painted over the preset's colors. */ colors?: Colors; height: number; speeds?: { walk: number; run: number }; rounds: number; seconds: number; costUsd: number;
 };
 export type Model = {
   id: string; name: string; description: string; tags: string[]; preset: string; presetVersion: number;
@@ -61,10 +62,11 @@ export class Library {
     for (const f of FILES) copyFileSync(join(from, f), join(`${to}.part`, f));
     renameSync(`${to}.part`, to);
 
+    const painted = job.kind === "colors";                 // the owner has seen it already
     const version: Version = {
-      n, status: "draft", created: now, jobId: job.id, weapon: report.meta.weapon_type, body: report.meta.body ?? "humanoid", ...(job.request ? { request: job.request } : {}), ...(job.note ? { note: job.note } : {}),
+      n, status: painted ? "saved" : "draft", created: now, jobId: job.id, weapon: report.meta.weapon_type, body: report.meta.body ?? "humanoid", ...(job.request ? { request: job.request } : {}), ...(job.note ? { note: job.note } : {}),
       ...(report.meta.weapon_note ? { weaponNote: report.meta.weapon_note } : {}),
-      problems: [...new Set([...report.checks.filter((c) => !c.ok && !c.warn_only), ...job.rounds.find((r) => r.n === job.bestRound)?.failed ?? []].map((c) => c.detail))], ...(job.triangles ? { target: job.triangles } : {}), ...(job.options ? { options: job.options } : {}), ...(job.limit ? { limit: job.limit } : {}), ...(job.gear ? { gear: job.gear } : {}), triangles: report.triangles, height: report.height, ...(report.speeds ? { speeds: report.speeds } : {}), ...(report.meta.held !== undefined ? { held: report.meta.held } : {}),
+      problems: [...new Set([...report.checks.filter((c) => !c.ok && !c.warn_only), ...job.rounds.find((r) => r.n === job.bestRound)?.failed ?? []].map((c) => c.detail))], ...(job.triangles ? { target: job.triangles } : {}), ...(job.options ? { options: job.options } : {}), ...(job.limit ? { limit: job.limit } : {}), ...(job.gear ? { gear: job.gear } : {}), ...(job.colors && Object.keys(job.colors).length ? { colors: job.colors } : {}), triangles: report.triangles, height: report.height, ...(report.speeds ? { speeds: report.speeds } : {}), ...(report.meta.held !== undefined ? { held: report.meta.held } : {}),
       rounds: job.rounds.length, seconds: job.seconds, costUsd: job.costUsd,
     };
     const model: Model = old ?? {
@@ -74,12 +76,14 @@ export class Library {
     // an unsaved draft gives way to the next one; a saved version stays until the owner saves another
     const shown = model.versions.find((v) => v.n === model.current);
     return this.write({
-      ...model, versions: [...model.versions, version], nextVersion: n + 1, current: shown?.status === "saved" ? model.current : n,
+      ...model, versions: [...model.versions, version], nextVersion: n + 1, current: shown?.status === "saved" && !painted ? model.current : n,
       ...(job.sessionId ? { sessionId: job.sessionId } : {}), sessionCost: job.sessionCost,
     });
   }
 
   script(id: string, n: number) { this.version(this.get(id), n); return readFileSync(join(this.versionDir(id, n), "character.py"), "utf8"); }
+
+  colorsUsed(id: string, n: number, palette: Record<string, string>): Used[] { this.version(this.get(id), n); return usedColors(readFileSync(join(this.versionDir(id, n), "character.glb")), palette); }
 
   save(id: string, n: number) {
     const m = this.get(id);

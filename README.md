@@ -5,6 +5,7 @@ Makes low-poly game characters, weapons and items from a description or pictures
 - **Triangles:** choose the number with a slider, and see a demo model with about that many before you create anything.
 - **Options:** height, build, age, colors, attack and movement for a model; head size, shapes, exact colors and movement for a preset. Leave any of them to Claude.
 - **Weapons, shields and items:** made on their own, each with a grip or a floor to stand on. A character from the same preset can try them on and hold them.
+- **Colors:** paint a finished model in other colors, body, weapon and shield apart, and see it at once. Saving makes a new version without Claude.
 - **Library:** search and filter everything you made, play its animations, ask for changes, keep every version.
 - **Presets:** describe a game's style once, approve its two sample characters, and every new character follows it. XYZ is built in.
 - **Bodies:** human-shaped, with separate weapons and shields, or four-legged.

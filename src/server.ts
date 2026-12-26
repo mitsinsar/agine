@@ -78,6 +78,7 @@ export async function startServer(o: AppOptions): Promise<App> {
       if (sub === "discard") { await queue.discardPreset(id); return {}; }
     }
     if (kind === "models" && id) {
+      if (method === "GET" && sub === "versions" && Number.isInteger(n) && action === "colors") return queue.colorsOf(id, n);
       if (method === "PATCH") {
         const tags = body.tags;
         if (tags !== undefined && !(Array.isArray(tags) && tags.every((t) => typeof t === "string"))) throw new Problem(400, "Tags must be a list of words.");
@@ -99,6 +100,12 @@ export async function startServer(o: AppOptions): Promise<App> {
         if (action === "save") return library.save(id, n);
         if (action === "restore") return library.restore(id, n);
         if (action === "discard") return await queue.discardVersion(id, n) ?? {};
+        if (action === "colors") {
+          library.get(id);
+          const wanted = { model: id, version: n, colors: body.colors, ...optional(body, "requestId") };
+          await ready();
+          return queue.recolor(wanted);
+        }
         if (action === "export") {
           const engine = ENGINES.find((e) => e.id === body.engine)?.id;
           if (!engine) throw new Problem(400, "Choose an engine.");

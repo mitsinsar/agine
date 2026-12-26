@@ -3,6 +3,7 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync,
 import { basename, join } from "node:path";
 import { buildAndInspect, scriptName, type BuildError, type Report } from "./blender.ts";
 import { ClaudeError, runClaude } from "./claude.ts";
+import type { Colors } from "./colors.ts";
 import { DEFAULT_ITEM_TRIANGLES, isItemKind, type Motion, type Options, type PresetOptions } from "./options.ts";
 import { KIT, ROOT } from "./paths.ts";
 import { buildPreset, joinGuide, PRESET_SOURCES, presetSources, type Sources } from "./preset-build.ts";
@@ -12,7 +13,7 @@ export type Round = { n: number; seconds: number; failed: { id: string; detail: 
 export type Status = "queued" | "running" | "done" | "done_with_problems" | "failed" | "interrupted" | "paused" | "canceled" | "needs_body";
 export type GearTriangles = { weapon?: number; shield?: number };
 export type JobState = {
-  id: string; kind: "create" | "change" | "preset" | "preset_change" | "gear"; created: string; status: Status;
+  id: string; kind: "create" | "change" | "preset" | "preset_change" | "gear" | "colors"; created: string; status: Status;
   /** The job whose folder Claude works in. A conversation can only be resumed from the folder it began in. */
   workJob: string; modelId?: string; requestId?: string;
   description: string; request?: string; fromVersion?: number; images: string[]; body?: string; bodies?: string[];
@@ -22,6 +23,8 @@ export type JobState = {
   limit?: number;
   /** How many triangles of the limit are for gear from the library. */
   gear?: GearTriangles;
+  /** What the owner painted over the preset's colors. */
+  colors?: Colors;
   /** For a preset job, the preset it makes. */
   preset: string; presetVersion: number; presetName?: string; presetOptions?: PresetOptions;
   sessionId?: string; sessionCost: number; costBefore: number;
@@ -37,7 +40,7 @@ export type Image = { type: "png" | "jpg" | "webp" | "gif"; data: Buffer };
 type Where = { presetDir: string; home: string };
 type CreateOptions = Where & { description: string; preset?: string; images?: Image[]; body?: string; triangles?: number; options?: Options; requestId?: string };
 type ChangeOptions = Where & {
-  request: string; script: string; version: number; preset?: string; /** Only for a weapon, shield or item. */ body?: string; images?: Image[]; triangles?: number; limit?: number; gear?: GearTriangles; options?: Options; requestId?: string;
+  request: string; script: string; version: number; preset?: string; /** Only for a weapon, shield or item. */ body?: string; images?: Image[]; triangles?: number; limit?: number; gear?: GearTriangles; colors?: Colors; options?: Options; requestId?: string;
   model: { id: string; workJob: string; sessionId?: string; sessionCost?: number; description: string };
 };
 export type JobContext = Where & { signal?: AbortSignal; onStep?: (step: string) => void; onSave?: (job: JobState) => void };
@@ -66,7 +69,7 @@ export function createChange(o: ChangeOptions): JobState {
   if (!o.request.trim() && !o.images?.length) throw new Error("Say what to change first.");
   const { id: modelId, workJob, sessionId, sessionCost = 0, description } = o.model;
   const job = write(o, {
-    id: jobId(o.request || "from-images"), kind: "change", modelId, workJob, description, request: o.request, fromVersion: o.version, ...(o.body ? { body: o.body } : {}), ...chosen(o), ...(o.limit && !o.triangles ? { limit: o.limit, ...(o.gear ? { gear: o.gear } : {}) } : {}),
+    id: jobId(o.request || "from-images"), kind: "change", modelId, workJob, description, request: o.request, fromVersion: o.version, ...(o.body ? { body: o.body } : {}), ...chosen(o), ...(o.limit && !o.triangles ? { limit: o.limit, ...(o.gear ? { gear: o.gear } : {}) } : {}), ...(o.colors ? { colors: o.colors } : {}),
     ...(sessionId ? { sessionId } : {}), sessionCost, costBefore: sessionId ? sessionCost : 0,
   });
   writeFileSync(join(jobDir(o.home, job.id), "base.py"), o.script);
@@ -74,27 +77,39 @@ export function createChange(o: ChangeOptions): JobState {
 }
 
 /** New gear for a finished character. The app does it alone, in a folder of its own, so Claude's conversation is not touched. */
-export function createGearJob(o: Where & { preset: string; script: string; request: string; version: number; limit: number; gear: GearTriangles; options?: Options; requestId?: string; model: { id: string; description: string; sessionCost?: number } }): JobState {
+export function createGearJob(o: Where & { preset: string; script: string; request: string; version: number; limit: number; gear: GearTriangles; colors?: Colors; options?: Options; requestId?: string; model: { id: string; description: string; sessionCost?: number } }): JobState {
   const id = jobId("gear");
-  const job = write(o, { id, kind: "gear", workJob: id, modelId: o.model.id, description: o.model.description, request: o.request, fromVersion: o.version, limit: o.limit, gear: o.gear, ...(o.options ? { options: o.options } : {}), sessionCost: o.model.sessionCost ?? 0, costBefore: 0 });
+  const job = write(o, { id, kind: "gear", workJob: id, modelId: o.model.id, description: o.model.description, request: o.request, fromVersion: o.version, limit: o.limit, gear: o.gear, ...(o.colors ? { colors: o.colors } : {}), ...(o.options ? { options: o.options } : {}), sessionCost: o.model.sessionCost ?? 0, costBefore: 0 });
   writeFileSync(join(jobDir(o.home, id), "character.py"), o.script);
   return job;
 }
 
-async function runGear(start: JobState, o: JobContext, build: Tools["build"]): Promise<JobState> {
+/** Other colors for a finished model. Starts from its .blend, so the shapes stay exactly as they are. */
+export function createColorsJob(o: Where & { preset: string; versionDir: string; request: string; version: number; body: string; colors: Colors; triangles?: number; limit?: number; gear?: GearTriangles; options?: Options; requestId?: string; model: { id: string; description: string; sessionCost?: number } }): JobState {
+  const id = jobId("colors");
+  const job = write(o, { id, kind: "colors", workJob: id, modelId: o.model.id, description: o.model.description, request: o.request, fromVersion: o.version, body: o.body, colors: o.colors, ...chosen(o), ...(o.limit ? { limit: o.limit } : {}), ...(o.gear ? { gear: o.gear } : {}), sessionCost: o.model.sessionCost ?? 0, costBefore: 0 });
+  for (const f of ["character.py", "character.blend"]) copyFileSync(join(o.versionDir, f), join(jobDir(o.home, id), f));
+  return job;
+}
+
+/** What the app does alone, without Claude. */
+export const isQuick = (job: Pick<JobState, "kind">) => job.kind === "gear" || job.kind === "colors";
+
+async function runQuick(start: JobState, o: JobContext, build: Tools["build"]): Promise<JobState> {
   const { message: _, resume: __, ...rest } = structuredClone(start), job: JobState = { ...rest, status: "running", rounds: [] }, dir = jobDir(o.home, job.id), began = Date.now();
   delete job.bestRound;
   saveJob(o.home, job);
   o.onSave?.(job);
-  o.onStep?.("Building and checking");
+  const painting = job.kind === "colors", item = isItemKind(job.body);
+  o.onStep?.(painting ? "Painting and checking" : "Building and checking");
   try {
-    const r = await build({ jobDir: dir, outDir: join(dir, "rounds/1"), presetDir: tunePreset(o.presetDir, join(dir, "preset"), undefined, job.options?.motion, job.limit), ...(o.signal ? { signal: o.signal } : {}) });
+    const r = await build({ jobDir: dir, outDir: join(dir, "rounds/1"), presetDir: tunePreset(o.presetDir, join(dir, "preset"), job.triangles, job.options?.motion, item ? itemBudget(o.presetDir) : job.limit), ...(item ? { item } : {}), ...(painting ? { finished: true, colors: job.colors ?? {} } : job.colors ? { colors: job.colors } : {}), ...(o.signal ? { signal: o.signal } : {}) });
     if (r.ok) {
       const failed = r.report.checks.filter((c) => !c.ok && !c.warn_only).map(({ id, detail }) => ({ id, detail })), round: Round = { n: 1, seconds: Math.round((Date.now() - began) / 1000), failed };
       Object.assign(job, { rounds: [round], bestRound: 1, status: failed.length ? "done_with_problems" : "done" });
     } else {
       const color = /unknown color '([^']+)'/.exec(r.error.message)?.[1];
-      Object.assign(job, { status: "failed", message: color ? `It uses the color "${color.replaceAll("_", " ")}", which version ${job.presetVersion} of the preset does not have.` : `The character could not be built with it: ${r.error.message}` });
+      Object.assign(job, { status: "failed", message: color ? `It uses the color "${color.replaceAll("_", " ")}", which version ${job.presetVersion} of the preset does not have.` : painting ? `The colors could not be saved: ${r.error.message}` : `The character could not be built with it: ${r.error.message}` });
     }
   } catch (e) { Object.assign(job, o.signal?.aborted ? { status: "interrupted" } : { status: "failed", message: (e as Error).message }); }
   if (o.signal?.aborted) job.status = "interrupted";
@@ -149,7 +164,7 @@ export async function runJob(o: JobOptions, overrides: Partial<Tools> = {}): Pro
 /** Starts a waiting job, or goes on with one that was interrupted or paused, from what is on disk. */
 export async function continueJob(start: JobState, o: JobContext, overrides: Partial<Tools> = {}): Promise<JobState> {
   const { claude, build, buildPreset, maxBuilds, maxMs } = { ...defaults, ...overrides };
-  if (start.kind === "gear") return runGear(start, o, build);
+  if (isQuick(start)) return runQuick(start, o, build);
   const { message: _, resume, ...rest } = structuredClone(start), from = resume ?? start.status, job: JobState = { ...rest, status: "running" };
   if (from === "failed") job.maxBuilds = job.rounds.length + maxBuilds;
   const own = jobDir(o.home, job.id), dir = jobDir(o.home, job.workJob), item = isItemKind(job.body), script = join(dir, scriptName(item)), cannot = join(dir, "cannot.txt");
@@ -224,7 +239,7 @@ export async function continueJob(start: JobState, o: JobContext, overrides: Par
       if (forPreset) { mkdirSync(roundDir(n), { recursive: true }); writeFileSync(join(roundDir(n), "source.json"), source); }
       const result = forPreset
         ? await buildPreset({ jobDir: dir, outDir: roundDir(n), name: job.presetName!, version: job.presetVersion, ...(job.presetOptions ? { fixed: job.presetOptions } : {}), signal })
-        : await build({ jobDir: dir, outDir: roundDir(n), presetDir: tuned(), ...(item ? { item } : {}), signal });
+        : await build({ jobDir: dir, outDir: roundDir(n), presetDir: tuned(), ...(item ? { item } : {}), ...(job.colors ? { colors: job.colors } : {}), signal });
       const problems = result.ok ? [...result.report.checks.filter((c) => !c.ok && !c.warn_only), ...wishProblems(job.options, result.report, job.body)] : [];
       const notes = result.ok ? result.report.checks.filter((c) => !c.ok && c.warn_only && NOTED.has(c.id)).map((c) => c.detail) : [];
       const round: Round = {

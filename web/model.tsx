@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Model, Version } from "../src/library.ts";
 import { clampTriangles } from "../src/options.ts";
+import { Painter, usePainting } from "./colors.tsx";
 import { refreshNow, send, type Job, type State } from "./api.ts";
 import { Confirm, count as number, Facet, Icon, Images, jobModel, JobStatus, jobPicture, nameSize, plainImages, Room, roomStyle, Select, useAction } from "./parts.tsx";
 import { MAKING, roomColors } from "./rooms.ts";
@@ -43,10 +44,10 @@ function Finished({ state, model }: { state: State; model: Model }) {
   useEffect(() => setWish({}), [v.n]);
   const chosen = (id?: string) => state.models.find((m) => m.id === id), shown = (id?: string): Held => { const m = chosen(id); return m ? `/files/models/${m.id}/${m.current}/character.glb` : id === "none" ? "none" : undefined; };
   const attack = wish.weapon ? chosen(wish.weapon)?.weapon || (wish.weapon === "none" ? "unarmed" : "one_handed") : v.weapon;
-  const color = roomColors(state.models).get(model.id)!;
+  const painting = usePainting(model, v), color = roomColors(state.models).get(model.id)!;
   return (
     <div className="model">
-      <Stage name={model.name} color={color} cards weapon={attack} hold={{ weapon: shown(wish.weapon), shield: shown(wish.shield) }} src={[`/files/models/${model.id}/${v.n}/character.glb`]}>
+      <Stage name={model.name} color={color} cards weapon={attack} hold={{ weapon: shown(wish.weapon), shield: shown(wish.shield) }} paint={painting.paint} src={[`/files/models/${model.id}/${v.n}/character.glb`]}>
         <Title model={model} v={v} preset={preset?.name ?? model.preset} />
       </Stage>
       <div className="side">
@@ -69,6 +70,7 @@ function Finished({ state, model }: { state: State; model: Model }) {
           <h2>{job ? "Changing" : "Ask for a change"}</h2>
           {job ? <><p>{job.request || "From images"}</p><JobStatus job={job} held={state.held} /></> : <Change model={model} v={v} />}
         </section>
+        {!job && <Painter model={model} v={v} painting={painting} />}
         {v.body === "humanoid" && !job && <Hold state={state} model={model} v={v} wish={wish} onChange={setWish} />}
         <Export state={state} model={model} v={v} />
         <section>
