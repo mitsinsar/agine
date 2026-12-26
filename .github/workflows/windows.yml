@@ -22,6 +22,7 @@ jobs:
       BLENDER: blender-5.2.6-windows-x64
       BLENDER_SHA256: 005457c5228eb777adadc3587a8d8eef864cac730b92001f6cffd1918c1f033e
       # GitHub's machines have no graphics card. Mesa draws without one.
+      GALLIUM_DRIVER: llvmpipe
       MESA: mesa3d-26.3.3-release-msvc.7z
       MESA_SHA256: 13e1eac06eae95235d9fc539479e76249aae620073db2a9f3724c25a4d92f48c
     steps:
@@ -49,6 +50,11 @@ jobs:
           if ($LASTEXITCODE) { throw 'Mesa could not be unpacked' }
           foreach ($f in 'opengl32.dll', 'libgallium_wgl.dll') { Get-Content "$env:RUNNER_TEMP\mesa\x64\$f" -Encoding Byte -ReadCount 0 | Set-Content "$to\Blender 5.2\$f" -Encoding Byte }
           "$to\Blender 5.2" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - name: Which driver draws
+        if: matrix.part == 'kit'
+        shell: bash
+        run: |
+          for d in "" llvmpipe softpipe; do echo "== '$d'"; GALLIUM_DRIVER=$d timeout 60 blender -b --factory-startup -E BLENDER_EEVEE --python-expr "import bpy,gpu; bpy.context.scene.render.resolution_x=bpy.context.scene.render.resolution_y=64; bpy.context.scene.render.filepath='//x.png'; bpy.ops.render.render(); print('DREW', gpu.platform.renderer_get(), gpu.platform.version_get())" 2>&1 | tail -8; echo "code ${PIPESTATUS[0]}"; done
       - run: npm ci
         if: matrix.part != 'kit'
       - name: Test the app

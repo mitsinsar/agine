@@ -69,7 +69,8 @@ function parse(text: string): BuildError | undefined {
 }
 
 /** Generated code runs with this, so keys and tokens in the app's own environment stay out of it. */
-const KEPT = WINDOWS ? ["SystemRoot", "SystemDrive", "windir", "PATH", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "ProgramData", "ProgramFiles", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE"] : ["PATH", "HOME", "USER", "LANG", "LC_ALL"];
+// GALLIUM_DRIVER is for PCs that draw with Mesa instead of a graphics card, like those that run the tests
+const KEPT = WINDOWS ? ["SystemRoot", "SystemDrive", "windir", "PATH", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "ProgramData", "ProgramFiles", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "GALLIUM_DRIVER"] : ["PATH", "HOME", "USER", "LANG", "LC_ALL"];
 const plainEnv = () => Object.fromEntries(KEPT.flatMap((k) => process.env[k] === undefined ? [] : [[k, process.env[k]]]));
 
 /** What starts Blender locked in: sandbox-exec with sandbox.sb on macOS, and an AppContainer on Windows, which is equally strict for every step. */

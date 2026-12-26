@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -10,7 +10,7 @@ import { ClaudeError, type ClaudeOptions } from "../src/claude.ts";
 import { ENGINES } from "../src/export.ts";
 import { check } from "../src/mcp-schema.ts";
 import { OPTIONS_FOR } from "../src/options.ts";
-import { ROOT } from "../src/paths.ts";
+import { ROOT, WINDOWS } from "../src/paths.ts";
 import { startServer, type App } from "../src/server.ts";
 import { fakePresetBuild, fillRound, report, xyz } from "./helpers.ts";
 
@@ -55,7 +55,9 @@ beforeEach(async () => {
     exporter: async (dir, engine, name) => { const folder = join(dir, "exports", engine, name), zip = `${folder}.zip`; mkdirSync(folder, { recursive: true }); writeFileSync(join(folder, "README.txt"), "x"); writeFileSync(join(folder, "character.glb"), "x"); writeFileSync(zip, "PK"); return { folder, zip }; },
   });
 });
-afterEach(async () => { for (const c of children) c.kill("SIGKILL"); await app.close(); for (const d of [home, project]) rmSync(d, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }); });
+/** On Windows also what it started, which would keep its folder busy. */
+function stop(c: ChildProcess) { if (WINDOWS && c.exitCode === null) spawnSync("taskkill", ["/PID", String(c.pid), "/T", "/F"]); c.kill("SIGKILL"); }
+afterEach(async () => { for (const c of children) stop(c); await app.close(); for (const d of [home, project]) rmSync(d, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }); });
 
 type Reply = { id?: number | null; method?: string; params?: any; result?: any; error?: { code: number; message: string; data?: any } };
 type Client = ReturnType<typeof connect>;
