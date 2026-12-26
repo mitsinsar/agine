@@ -1,3 +1,4 @@
+import { draftReader, type OnDraft, type StreamEvent } from "./draft.ts";
 import { runProcess, type Finished } from "./process.ts";
 
 export type ClaudeProblem = "missing" | "signed_out" | "usage_limit" | "no_session" | "failed";
@@ -8,13 +9,15 @@ export class ClaudeError extends Error {
 export type ClaudeOptions = { cwd: string; prompt: string; sessionId?: string; signal?: AbortSignal; onText?: (text: string) => void; quietMs?: number;
   /** Called before a turn is started again, to put half-made edits back. */
   onRestart?: () => void;
+  /** Hears about a file while it is being written. */
+  onDraft?: OnDraft;
 };
 /** costUsd covers the whole conversation so far, including the turns before a resume. */
 export type ClaudeAnswer = { sessionId: string; text: string; costUsd: number };
 
 type Event = {
   type?: string; error?: string; is_error?: boolean; result?: string; session_id?: string; total_cost_usd?: number;
-  message?: { content?: { type: string; text?: string }[] };
+  message?: { content?: { type: string; text?: string }[] }; event?: StreamEvent;
 };
 
 const QUIET_MS = 4 * 60_000;             // it reports every few seconds, also while it thinks
@@ -36,9 +39,11 @@ async function turn(o: ClaudeOptions): Promise<ClaudeAnswer | undefined> {
     "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--model", process.env.AGINE_MODEL ?? "opus"];
   if (o.sessionId) args.push("--resume", o.sessionId);
   let result: Event | undefined, error: string | undefined;
+  const draft = o.onDraft && draftReader(o.onDraft);
   const onLine = (line: string) => {
     let e: Event;
     try { e = JSON.parse(line); } catch { return; }
+    if (e.type === "stream_event") draft?.(e.event);
     if (e.type === "result") result = e;                    // other events may still follow
     if (e.type === "assistant") {
       error = e.error ?? error;

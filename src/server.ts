@@ -131,6 +131,13 @@ export async function startServer(o: AppOptions): Promise<App> {
       if (name.endsWith(".blend")) download = `${library.get(id).name}.blend`;
     }
     if (kind === "presets" && type && /^(\d+|draft)$/.test(n) && SAMPLES.some((s) => s === name)) try { at = join(presets.dir(id, n === "draft" ? n : Number(n)), "samples", name, picture); } catch { throw missing(); }
+    if (kind === "jobs" && n === "live.glb" && path.length === 3) {            // kept in memory, so no path is made from the address
+      const glb = queue.live(id);
+      if (!glb) throw missing();
+      res.writeHead(200, { "content-type": "model/gltf-binary", "content-length": glb.length, "cache-control": "no-store" });
+      res.end(glb);
+      return;
+    }
     if (kind === "jobs" && (!n || n === "character.glb")) {                   // the newest build of a running job, as a picture or in 3D
       const job = queue.get(id), round = job?.rounds.findLast((r) => !r.error);
       if (job && round) { const f = n || "thumb.png"; at = join(jobDir(home, job.workJob), "rounds", String(round.n), isPreset(job) ? "slim" : "", f); type = FILES[f]; }

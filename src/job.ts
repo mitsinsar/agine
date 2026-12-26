@@ -5,6 +5,7 @@ import { buildAndInspect, scriptName, type BuildError, type Report } from "./ble
 import { ClaudeError, runClaude } from "./claude.ts";
 import type { Colors } from "./colors.ts";
 import { DEFAULT_ITEM_TRIANGLES, isItemKind, type Motion, type Options, type PresetOptions } from "./options.ts";
+import { Live, type OnLive } from "./live.ts";
 import { KIT, ROOT } from "./paths.ts";
 import { buildPreset, joinGuide, PRESET_SOURCES, presetSources, type Sources } from "./preset-build.ts";
 import { changePrompt, errorPrompt, firstPrompt, insistPrompt, pickUpPrompt, presetChangePrompt, presetPickUpPrompt, presetPrompt, presetReviewPrompt, reviewPrompt, unchangedPrompt } from "./prompts.ts";
@@ -43,7 +44,7 @@ type ChangeOptions = Where & {
   request: string; script: string; version: number; preset?: string; /** Only for a weapon, shield or item. */ body?: string; images?: Image[]; triangles?: number; limit?: number; gear?: GearTriangles; colors?: Colors; options?: Options; requestId?: string;
   model: { id: string; workJob: string; sessionId?: string; sessionCost?: number; description: string };
 };
-export type JobContext = Where & { signal?: AbortSignal; onStep?: (step: string) => void; onSave?: (job: JobState) => void };
+export type JobContext = Where & { signal?: AbortSignal; onStep?: (step: string) => void; onSave?: (job: JobState) => void; onLive?: OnLive };
 export type JobOptions = CreateOptions & JobContext;
 export type Tools = { claude: typeof runClaude; build: typeof buildAndInspect; buildPreset: typeof buildPreset; maxBuilds: number; maxMs: number };
 const defaults: Tools = { claude: runClaude, build: buildAndInspect, buildPreset, maxBuilds: 6, maxMs: 30 * 60_000 };
@@ -198,6 +199,7 @@ export async function continueJob(start: JobState, o: JobContext, overrides: Par
   let source = last() ? text(join(roundDir(last()!.n), forPreset ? "source.json" : "character.py")) : changing ? text(join(own, forPreset ? "base.json" : "base.py")) : undefined;
   let prompt = from === "needs_body" && job.sessionId ? insistPrompt(job) : nextPrompt(job), reminded = false;
   let written = read() !== source;
+  const live = !forPreset && o.onLive ? new Live({ dir: own, script, presetDir: o.presetDir, item, colors: job.colors, onLive: o.onLive }) : undefined;
   try {
     while (job.rounds.length < (job.maxBuilds ?? maxBuilds)) {
       if (!written) {
@@ -206,7 +208,7 @@ export async function continueJob(start: JobState, o: JobContext, overrides: Par
         const files = (forPreset ? PRESET_SOURCES.map((f) => join(dir, f)) : [script]).filter((f) => existsSync(f)).map((f) => [f, readFileSync(f)] as const);
         const onRestart = () => { for (const [f, was] of files) writeFileSync(f, was); };
         try {
-          answer = await claude({ cwd: dir, prompt, sessionId: job.sessionId, signal, onRestart, onText: (t) => o.onStep?.(`Claude: ${t}`) });
+          answer = await claude({ cwd: dir, prompt, sessionId: job.sessionId, signal, onRestart, onText: (t) => o.onStep?.(`Claude: ${t}`), ...(live ? { onDraft: live.draft } : {}) });
         } catch (e) {
           if (!(e instanceof ClaudeError && e.problem === "no_session" && job.sessionId)) throw e;
           delete job.sessionId;
@@ -234,12 +236,14 @@ export async function continueJob(start: JobState, o: JobContext, overrides: Par
       reminded = false;
       if (source === undefined) continue;
 
+      live?.pause();
       const n = nextRound(dir), started = Date.now();
       step(`Building and checking, round ${job.rounds.length + 1}`);
       if (forPreset) { mkdirSync(roundDir(n), { recursive: true }); writeFileSync(join(roundDir(n), "source.json"), source); }
       const result = forPreset
         ? await buildPreset({ jobDir: dir, outDir: roundDir(n), name: job.presetName!, version: job.presetVersion, ...(job.presetOptions ? { fixed: job.presetOptions } : {}), signal })
         : await build({ jobDir: dir, outDir: roundDir(n), presetDir: tuned(), ...(item ? { item } : {}), ...(job.colors ? { colors: job.colors } : {}), signal });
+      if (result.ok) live?.clear();
       const problems = result.ok ? [...result.report.checks.filter((c) => !c.ok && !c.warn_only), ...wishProblems(job.options, result.report, job.body)] : [];
       const notes = result.ok ? result.report.checks.filter((c) => !c.ok && c.warn_only && NOTED.has(c.id)).map((c) => c.detail) : [];
       const round: Round = {
@@ -258,7 +262,7 @@ export async function continueJob(start: JobState, o: JobContext, overrides: Par
     else if (e instanceof ClaudeError && e.problem === "usage_limit") { job.status = "paused"; job.message = e.message; }
     else if (e instanceof ClaudeError && e.problem === "failed") settle(job, e.message);
     else { job.status = "failed"; job.message = (e as Error).message; }
-  }
+  } finally { await live?.end(); }
   save();
   return job;
 }

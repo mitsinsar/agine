@@ -9,10 +9,12 @@ import { fakeBuild, fakePresetBuild } from "./helpers.ts";
 
 let home: string, app: App, problems: string[], shown: string[], prompts: string[], hangAfterBuild = false;
 const PNG = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.alloc(20)]).toString("base64");
+const HALF = 'META = {}\nBUILD = {"leg": .6, "shoulder_x": .28, "torso": .44, "arm": .56, "hip_x": .11}\ndef body(m, b):\n    m.block((.1, .1, .1), "steel", "chest")\n    m.blo';
 async function claude(o: ClaudeOptions) {
   prompts.push(o.prompt);
   o.signal!.throwIfAborted();
-  if (/\nhang\n/.test(o.prompt) || (hangAfterBuild && o.prompt.includes("was built"))) await new Promise((_, no) => o.signal!.addEventListener("abort", () => no(o.signal!.reason)));
+  if (/\ndraw\n/.test(o.prompt)) o.onDraft?.(join(o.cwd, "character.py"), HALF, false);
+  if (/\n(hang|draw)\n/.test(o.prompt) || (hangAfterBuild && o.prompt.includes("was built"))) await new Promise((_, no) => o.signal!.addEventListener("abort", () => no(o.signal!.reason)));
   if (!o.prompt.includes("was built") && o.prompt.includes("style.json")) for (const f of ["style.json", "parts.py", "STYLE.md", "slim.py", "stocky.py"]) writeFileSync(join(o.cwd, f), `${Math.random()}`);
   else if (!o.prompt.includes("was built")) writeFileSync(join(o.cwd, "character.py"), `# ${Math.random()}`);
   return { sessionId: "s-1", text: "ok", costUsd: 1 };
@@ -105,6 +107,20 @@ test("the page brings its own fonts and pictures", async () => {
   expect(await call("GET", "/pictures/goblin.webp")).toMatchObject({ status: 200, type: "image/webp" });
   expect((await call("GET", "/pictures/..%2findex.html")).status).toBe(404);
   expect(css).not.toMatch(/@import|url\("?(https?:)?\/\//);
+});
+
+test("a character can be seen while it is still being written", async () => {
+  await call("POST", "/api/jobs", { preset: "xyz", description: "draw" });
+  const { id } = (await state()).jobs[0], at = `/files/jobs/${id}/live.glb`;
+  await until(async () => (await state()).jobs[0].live === 1);
+  const r = await fetch(app.url + at);
+  expect([r.status, r.headers.get("content-type"), r.headers.get("cache-control")]).toEqual([200, "model/gltf-binary", "no-store"]);
+  expect((await r.text()).slice(0, 4)).toBe("glTF");
+  expect(readFileSync(join(home, "jobs", id, "job.json"), "utf8")).not.toContain('"live"');
+  for (const path of [`${at}/x`, "/files/jobs/none/live.glb", `/files/jobs/..%2fjobs%2f${id}/live.glb`, `/files/jobs/${id}/..%2flive.glb`, `/files/jobs/${id}/live`, `/files/models/${id}/live.glb`]) expect((await call("GET", path)).status).toBe(404);
+  await call("DELETE", `/api/jobs/${id}`);
+  expect((await call("GET", at)).status).toBe(404);
+  expect(existsSync(join(home, "jobs", id, "live"))).toBe(false);
 });
 
 test("a build in progress can be seen in 3D", async () => {

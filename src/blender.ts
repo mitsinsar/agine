@@ -67,7 +67,8 @@ function parse(text: string): BuildError | undefined {
 /** Generated code runs with this, so keys and tokens in the app's own environment stay out of it. */
 const plainEnv = () => Object.fromEntries(["PATH", "HOME", "USER", "LANG", "LC_ALL"].flatMap((k) => process.env[k] === undefined ? [] : [[k, process.env[k]]]));
 
-async function blender(step: string, args: string[], out: string, preset: string, kit: string, o: Pick<BuildOptions, "signal" | "timeoutMs">): Promise<BuildError | undefined> {
+/** Runs one script in Blender, inside the sandbox. The step "build" is the strictest, for generated code. */
+export async function blender(step: string, args: string[], out: string, preset: string, kit: string, o: Pick<BuildOptions, "signal" | "timeoutMs">): Promise<BuildError | undefined> {
   let line: string | undefined;
   const temp = join(out, ".tmp"), timeoutMs = o.timeoutMs ?? 120_000;
   mkdirSync(temp, { recursive: true });

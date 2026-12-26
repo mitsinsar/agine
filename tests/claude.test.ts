@@ -82,6 +82,15 @@ test("a long think that keeps reporting is left alone", async () => {
   expect(calls()).toHaveLength(1);
 });
 
+test("a file can be followed while it is written", async () => {
+  vi.stubEnv("FAKE_CLAUDE", "writes");
+  const seen: { file: string; text: string; done: boolean }[] = [];
+  await runClaude({ cwd, prompt: "hi", onDraft: (file, text, done) => seen.push({ file, text, done }) });
+  expect(seen.length).toBeGreaterThan(5);
+  for (const [i, s] of seen.entries()) if (i) expect(s.text.startsWith(seen[i - 1]!.text)).toBe(true);
+  expect(seen.at(-1)).toEqual({ file: "/job/character.py", text: 'a = "\\n"\nb = "🔨"\n', done: true });
+});
+
 test.runIf(process.env.AGINE_REAL)("the real CLI looks at a picture, writes a file and remembers", async () => {
   vi.stubEnv("AGINE_CLAUDE", undefined);
   vi.stubEnv("AGINE_MODEL", "sonnet");
