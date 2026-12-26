@@ -1,0 +1,204 @@
+import { build } from "esbuild";
+import { createReadStream, existsSync, readFileSync, renameSync, statSync, writeFileSync, mkdirSync } from "node:fs";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { basename, join } from "node:path";
+import { ENGINES, exportVersion, type Engine, type Exported } from "./export.ts";
+import { jobDir, type Image, type Tools } from "./job.ts";
+import { Library, moveToTrash, type Trash } from "./library.ts";
+import { ROOT } from "./paths.ts";
+import { Presets } from "./presets.ts";
+import { runProcess } from "./process.ts";
+import { Queue } from "./queue.ts";
+import { setupProblems } from "./setup.ts";
+
+export type AppOptions = {
+  home: string; port: number; tools?: Partial<Tools>; trash?: Trash; setup?: () => Promise<string[]>; show?: (path: string) => Promise<void>;
+  exporter?: (versionDir: string, engine: Engine, name: string) => Promise<Exported>;
+};
+export type App = { url: string; close: () => Promise<void> };
+
+const MB = 1_000_000, MAX_IMAGES = 6;
+const FILES: Record<string, string> = {
+  "character.glb": "model/gltf-binary", "character.blend": "application/octet-stream", "thumb.png": "image/png", "still.png": "image/png", "motion.png": "image/png",
+};
+const CSP = "default-src 'self'; img-src 'self' blob: data:; connect-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+/** Something the user can fix or should know, with its HTTP status. */
+class Problem extends Error { status: number; constructor(status: number, message: string) { super(message); this.status = status; } }
+const missing = () => new Problem(404, "Not found.");
+
+export async function startServer(o: AppOptions): Promise<App> {
+  const { home, exporter = exportVersion, setup = setupProblems } = o;
+  const show = o.show ?? (async (path) => { await runProcess("/usr/bin/open", ["-R", path]); });
+  mkdirSync(home, { recursive: true });
+  const library = new Library(home, o.trash ?? moveToTrash), presets = new Presets(home), queue = new Queue(home, library, presets, o.tools);
+  presets.seed();
+  const page = await bundle(), settingsFile = join(home, "settings.json");
+  const settings = (): { engine: Engine } => { try { return { engine: "unity", ...JSON.parse(readFileSync(settingsFile, "utf8")) }; } catch { return { engine: "unity" }; } };
+  const exports = new Map<string, string>();
+
+  let known: { at: number; problems: Promise<string[]> } | undefined;
+  const problems = (fresh = false) => {
+    if (fresh || !known || Date.now() - known.at > 30_000) known = { at: Date.now(), problems: setup().catch((e: Error) => [e.message]) };
+    return known.problems;
+  };
+  const ready = async () => { const p = await problems(true); if (p.length) throw new Problem(409, p.join(" ")); };
+
+  async function api(method: string, path: string[], req: IncomingMessage) {
+    const [kind, id = "", sub, number, action] = path, n = Number(number);
+    if (method === "GET" && kind === "state") {
+      return { models: library.list(), jobs: queue.list(), held: queue.held, presets: presets.list(), engines: ENGINES, settings: settings(), problems: await problems() };
+    }
+    const body = method === "POST" || method === "PATCH" ? await json(req) : {};
+    if (kind === "jobs" && method === "POST" && !id) {
+      const job = { preset: text(body.preset, "preset"), description: text(body.description ?? "", "description", 20_000), images: images(body.images), ...optional(body, "body"), ...optional(body, "requestId") };
+      await ready();
+      return queue.create(job);
+    }
+    if (kind === "jobs" && method === "POST" && sub === "continue") { await ready(); queue.continue(id, optional(body, "body")); return {}; }
+    if (kind === "jobs" && method === "DELETE" && id) { await queue.cancel(id); return {}; }
+    if (kind === "models" && id) {
+      if (method === "PATCH") {
+        const tags = body.tags;
+        if (tags !== undefined && !(Array.isArray(tags) && tags.every((t) => typeof t === "string"))) throw new Problem(400, "Tags must be a list of words.");
+        return library.update(id, { ...optional(body, "name"), ...optional(body, "description"), ...(tags ? { tags: tags as string[] } : {}) });
+      }
+      if (method === "DELETE") { await queue.removeModel(id); return {}; }
+      if (method === "POST" && sub === "change") {
+        const change = { model: id, version: Number(body.version), request: text(body.request ?? "", "request", 20_000), images: images(body.images), ...optional(body, "requestId") };
+        await ready();
+        return queue.change(change);
+      }
+      if (method === "POST" && sub === "versions" && Number.isInteger(n)) {
+        if (action === "save") return library.save(id, n);
+        if (action === "restore") return library.restore(id, n);
+        if (action === "discard") return await library.discard(id, n) ?? {};
+        if (action === "export") {
+          const engine = ENGINES.find((e) => e.id === body.engine)?.id;
+          if (!engine) throw new Problem(400, "Choose an engine.");
+          const m = library.get(id);
+          if (!m.versions.some((v) => v.n === n)) throw missing();
+          writeFileSync(`${settingsFile}.tmp`, JSON.stringify({ ...settings(), engine }));
+          renameSync(`${settingsFile}.tmp`, settingsFile);
+          const made = await exporter(library.versionDir(id, n), engine, m.name);
+          exports.set(`${id}/${n}/${engine}`, made.zip);
+          if (body.show) await show(made.folder);
+          return { download: `/files/exports/${id}/${n}/${engine}` };
+        }
+      }
+    }
+    throw missing();
+  }
+
+  function file(path: string[], res: ServerResponse) {
+    const [kind, id = "", n = "", name = ""] = path;
+    let at: string | undefined, type = FILES[name], download: string | undefined;
+    if (kind === "models" && type && /^\d+$/.test(n)) {
+      at = join(library.versionDir(id, Number(n)), name);
+      if (name.endsWith(".blend")) download = `${library.get(id).name}.blend`;
+    }
+    if (kind === "jobs") {                                                    // the newest picture of a running job
+      const job = queue.get(id), round = job?.rounds.findLast((r) => !r.error);
+      if (job && round) { at = join(jobDir(home, job.workJob), "rounds", String(round.n), "thumb.png"); type = "image/png"; }
+      else if (job?.images[0]) { at = join(jobDir(home, job.workJob), job.images[0]); type = `image/${job.images[0].endsWith("jpg") ? "jpeg" : job.images[0].split(".").pop()}`; }
+    }
+    if (kind === "exports") { at = exports.get(`${id}/${n}/${name}`); type = "application/zip"; download = at && basename(at); }
+    if (!at || !type || !existsSync(at)) throw missing();
+    res.writeHead(200, {
+      "content-type": type, "content-length": statSync(at).size, "cache-control": kind === "models" ? "private, max-age=31536000, immutable" : "no-store",
+      ...(download ? { "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(download)}` } : {}),
+    });
+    createReadStream(at).on("error", () => res.destroy()).pipe(res);
+  }
+
+  function events(req: IncomingMessage, res: ServerResponse) {
+    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
+    res.write(": hello\n\n");
+    let timer: NodeJS.Timeout | undefined;
+    const tell = () => { timer ??= setTimeout(() => { timer = undefined; res.write("data: changed\n\n"); }, 50); };
+    const off = queue.on(tell), beat = setInterval(() => res.write(": still here\n\n"), 25_000);
+    req.on("close", () => { off(); clearInterval(beat); clearTimeout(timer); });
+  }
+
+  const server = createServer(async (req, res) => {
+    const reply = (status: number, value: unknown) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(value)); };
+    res.setHeader("x-content-type-options", "nosniff");
+    res.setHeader("content-security-policy", CSP);
+    try {
+      if (!allowed(req)) throw new Problem(403, "This address is only for the Agine page on this Mac.");
+      const url = (req.url ?? "/").split("?")[0]!, path = url.split("/").slice(1).map(decode), method = req.method ?? "GET";
+      if (method === "GET" && page[url]) { res.writeHead(200, { "content-type": page[url].type, "cache-control": "no-store" }); res.end(page[url].text); }
+      else if (method === "GET" && url === "/api/events") events(req, res);
+      else if (path[0] === "api") reply(200, await api(method, path.slice(1), req));
+      else if (method === "GET" && path[0] === "files") file(path.slice(1), res);
+      else throw missing();
+    } catch (e) {
+      if (res.headersSent) { res.destroy(); return; }
+      reply(e instanceof Problem ? e.status : /^There is no model/.test((e as Error).message) ? 404 : 400, { error: (e as Error).message });
+    }
+  });
+
+  await new Promise<void>((done, no) => { server.once("error", no); server.listen(o.port, "127.0.0.1", () => { server.off("error", no); done(); }); });
+  queue.start();
+  let closing: Promise<void> | undefined;
+  return {
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    close: () => closing ??= (async () => { await queue.stop(); const end = new Promise<void>((r) => server.close(() => r())); server.closeAllConnections(); await end; })(),
+  };
+}
+
+/** Only this app's own page may talk to the server, not some other site the browser has open. */
+function allowed(req: IncomingMessage) {
+  const host = req.headers.host ?? "", { origin } = req.headers, site = req.headers["sec-fetch-site"], port = req.socket.localPort;
+  if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) return false;
+  if (origin !== undefined && origin !== `http://${host}`) return false;
+  return site === undefined || site === "same-origin" || site === "none";
+}
+
+function decode(part: string) { try { return decodeURIComponent(part); } catch { throw missing(); } }
+
+async function json(req: IncomingMessage): Promise<Record<string, unknown>> {
+  if (!req.headers["content-type"]?.startsWith("application/json")) throw new Problem(400, "The request must be JSON.");
+  const parts: Buffer[] = [];
+  let size = 0;
+  for await (const part of req) { size += part.length; if (size > 90 * MB) throw new Problem(413, "The images are too large together."); parts.push(part); }
+  let value: unknown;
+  try { value = JSON.parse(Buffer.concat(parts).toString("utf8")); } catch { throw new Problem(400, "The request is not valid JSON."); }
+  if (typeof value !== "object" || !value || Array.isArray(value)) throw new Problem(400, "The request is not valid.");
+  return value as Record<string, unknown>;
+}
+
+function text(value: unknown, name: string, max = 200) {
+  if (typeof value !== "string") throw new Problem(400, `The ${name} is missing.`);
+  if (value.length > max) throw new Problem(400, `The ${name} is too long.`);
+  return value;
+}
+function optional<K extends string>(body: Record<string, unknown>, name: K): { [k in K]?: string } {
+  return (body[name] === undefined || body[name] === null ? {} : { [name]: text(body[name], name, 20_000) }) as { [k in K]?: string };
+}
+
+/** The kind of image is read from its first bytes. Names and claimed types are not trusted. */
+function images(value: unknown): Image[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > MAX_IMAGES) throw new Problem(400, `Add at most ${MAX_IMAGES} images.`);
+  return value.map((v) => {
+    const data = Buffer.from(text(v, "image", 14 * MB), "base64"), head = data.toString("latin1", 0, 12);
+    const type = head.startsWith("\x89PNG\r\n\x1a\n") ? "png" : head.startsWith("\xff\xd8\xff") ? "jpg" : head.startsWith("GIF8") ? "gif" : head.startsWith("RIFF") && head.endsWith("WEBP") ? "webp" : undefined;
+    if (!type) throw new Problem(400, "One of the files is not a PNG, JPEG, WebP or GIF image.");
+    return { type, data };
+  });
+}
+
+async function bundle(): Promise<Record<string, { type: string; text: string }>> {
+  const r = await build({
+    entryPoints: { app: join(ROOT, "web/app.tsx") }, outdir: "out", bundle: true, write: false, minify: true, format: "iife", target: "es2022", jsx: "automatic", legalComments: "none",
+    define: { "process.env.NODE_ENV": '"production"' },
+  });
+  const made = (end: string) => r.outputFiles.find((f) => f.path.endsWith(end))!.text;
+  return {
+    "/": { type: "text/html; charset=utf-8", text: readFileSync(join(ROOT, "web/index.html"), "utf8") },
+    "/app.js": { type: "text/javascript; charset=utf-8", text: made(".js") }, "/app.css": { type: "text/css; charset=utf-8", text: made(".css") },
+    "/favicon.svg": { type: "image/svg+xml", text: readFileSync(join(ROOT, "web/favicon.svg"), "utf8") },
+  };
+}

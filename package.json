@@ -6,6 +6,7 @@
     "node": ">=22"
   },
   "scripts": {
+    "start": "tsx src/start.ts",
     "test": "vitest run",
     "test:blender": "blender/tests/all.sh",
     "typecheck": "tsc --noEmit",

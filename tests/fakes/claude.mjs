@@ -1,6 +1,11 @@
 #!/usr/bin/env node
 // Stands in for the Claude Code CLI. FAKE_CLAUDE picks what happens; every call is appended to FAKE_LOG.
 import { appendFileSync } from "node:fs";
+if (process.argv[2] === "auth") {
+  const loggedIn = process.env.FAKE_CLAUDE !== "signed_out";
+  console.log(JSON.stringify({ loggedIn }));
+  process.exit(loggedIn ? 0 : 1);
+}
 let input = "";
 for await (const d of process.stdin) input += d;
 appendFileSync(process.env.FAKE_LOG, JSON.stringify({ args: process.argv.slice(2), input, cwd: process.cwd(), pid: process.pid }) + "\n");
