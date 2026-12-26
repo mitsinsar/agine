@@ -12,7 +12,10 @@
     "typecheck": "tsc --noEmit",
     "generate": "tsx src/generate.ts",
     "gallery": "tsx src/gallery.ts",
-    "mcp": "node bin/mcp.mjs"
+    "mcp": "node bin/mcp.mjs",
+    "site": "tsx site/build.ts",
+    "site:preview": "tsx site/build.ts --serve",
+    "site:pictures": "tsx site/tools/pictures.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

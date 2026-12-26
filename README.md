@@ -20,7 +20,7 @@ npm install
 npm start
 ```
 
-The page opens at http://127.0.0.1:5275. A character takes about 1 to 6 minutes and counts against your Claude usage. A preset takes longer.
+The page opens at http://127.0.0.1:5275. A character usually takes 2 to 10 minutes and counts against your Claude usage. A preset takes longer.
 
 Everything you make is in `~/Agine`. Deleted models go to the Trash.
 
@@ -66,6 +66,18 @@ Set these before `npm start` if you need them:
 | `AGINE_PORT` | the page's port | `5275` |
 | `AGINE_MODEL` | the Claude model | `opus` |
 | `AGINE_BLENDER`, `AGINE_CLAUDE` | where the programs are | found by themselves |
+
+## Website
+
+`site/` is the page that presents Agine, with five finished models to try. It is only files: it needs no server and works below any address.
+
+```bash
+npm run site            # makes site/dist
+npm run site:preview    # and shows it at http://127.0.0.1:5293
+npm run site:pictures   # takes the still pictures again, needs Google Chrome
+```
+
+The addresses of the code and of the page are in `site/config.ts`. While they are empty, the page has no link to the code.
 
 ## Tests
 
