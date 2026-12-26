@@ -306,3 +306,13 @@ test("a schema check names the place of the mistake", () => {
   expect(check(s, { a: [{ b: 3 }] })).toBe('"a[0].b" must be from 1 to 2.'); expect(check(s, { a: [{}, {}] })).toMatch(/at most 1/); expect(check(s, [])).toBe("The input must be an object, not array.");
   expect(check(s, { constructor: 1 })).toMatch(/no "constructor"/);
 });
+
+test("an agent can ask for a careful model, and gets a quick one otherwise", async () => {
+  const c = connect();
+  expect((await c.call("create_model", { preset: "xyz", kind: "humanoid", description: "an old smith", pace: "sloppy" })).failed).toBe(true);
+  for (const [pace, variation] of [[undefined, 1], ["careful", 2]] as const) {
+    const r = await c.call("create_model", { preset: "xyz", kind: "humanoid", description: "an old smith", variation, ...(pace ? { pace } : {}) });
+    expect(r.failed, r.text).toBe(false);
+    expect(JSON.parse(readFileSync(join(home, "jobs", r.data.job, "job.json"), "utf8")).pace).toBe(pace ?? "quick");
+  }
+});

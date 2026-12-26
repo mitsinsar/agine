@@ -8,6 +8,8 @@ export class ClaudeError extends Error {
   constructor(problem: ClaudeProblem, message: string) { super(message); this.problem = problem; }
 }
 export type ClaudeOptions = { cwd: string; prompt: string; sessionId?: string; signal?: AbortSignal; quietMs?: number;
+  /** How much it thinks. Normally what the owner has set in Claude Code. */
+  effort?: "low";
   /** What kind of work goes on, told when it changes. Never Claude's own words. */
   onWork?: (work: Work) => void; thoughtMs?: number;
   /** Called before a turn is started again, to put half-made edits back. */
@@ -42,6 +44,7 @@ export async function runClaude(o: ClaudeOptions): Promise<ClaudeAnswer> {
 async function turn(o: ClaudeOptions): Promise<ClaudeAnswer | undefined> {
   const args = ["-p", "--restricted", "--strict-mcp-config", "--tools", "Read,Write,Edit", "--permission-mode", "acceptEdits",
     "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--model", process.env.AGINE_MODEL ?? "opus"];
+  if (o.effort) args.push("--effort", o.effort);
   if (o.sessionId) args.push("--resume", o.sessionId);
   let result: Event | undefined, error: string | undefined, told: Work | undefined, thinks: number | undefined;
   const tell = (work?: Work) => { if (work && work !== told) o.onWork?.(told = work); };

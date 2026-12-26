@@ -63,7 +63,12 @@ npm install
 npm start
 ```
 
-The app opens at http://127.0.0.1:5275. A character usually takes 2 to 10 minutes and counts against your Claude usage. A preset takes longer.
+The app opens at http://127.0.0.1:5275. Every model counts against your Claude usage. You choose how each one is made:
+
+- **Quick**, the normal way, is good for most models. In our trials, nine models took 48 seconds to 2 and a half minutes each.
+- **Careful** thinks longer and polishes more. Five characters took about twice the time and usage of quick ones.
+
+A preset takes longer.
 
 Everything you make is in `~/Agine` on your Mac. Deleted models go to the Trash.
 
@@ -81,7 +86,7 @@ flowchart LR
 1. **Claude writes.** Every model is a short Python program, made with a shared kit for shapes, skeletons and moves.
 2. **Blender builds.** The program runs without network access and can only write in its own job folder.
 3. **Agine checks.** It counts triangles and looks for weapons that go through the body, floating feet, loose parts and colors outside the style.
-4. **Claude improves.** It gets the report and pictures from several sides, for up to 6 builds in all.
+4. **Claude improves.** It gets the report and pictures from several sides, for up to 6 builds in all. A quick model is finished as soon as it passes and nothing looks wrong.
 
 Real runs, with times, costs and what still looked wrong: [first characters](docs/stage-1-results.md), [presets](docs/stage-3-results.md), [animals](docs/stage-4-results.md), [weapons and items](docs/items-results.md).
 

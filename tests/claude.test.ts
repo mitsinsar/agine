@@ -111,3 +111,9 @@ test("the Claude that Agine starts gets no MCP servers, so it cannot call Agine 
   await runClaude({ cwd, prompt: "hi" }); await runClaude({ cwd, prompt: "more", sessionId: "s-9" });
   for (const { args } of calls()) { expect(args).toContain("--strict-mcp-config"); expect(args).not.toContain("--mcp-config"); expect(args[args.indexOf("--tools") + 1]).toBe("Read,Write,Edit"); }
 });
+
+test("thinks as much as it is told to, also when a conversation goes on", async () => {
+  await runClaude({ cwd, prompt: "hi", effort: "low" });
+  await runClaude({ cwd, prompt: "more", effort: "low", sessionId: "s-9" });
+  expect(calls().map((c) => c.args)).toEqual([[...LOCKED, "--effort", "low"], [...LOCKED, "--effort", "low", "--resume", "s-9"]]);
+});

@@ -7,7 +7,7 @@ import type { Model, Version } from "./library.ts";
 import { address, AppError, get, post, request } from "./mcp-app.ts";
 import { readImages } from "./mcp-images.ts";
 import type { Schema } from "./mcp-schema.ts";
-import { clampTriangles, isItemKind, isWorldKind, kindOf, MOTION, OPTIONS_FOR, usualTriangles, WORDS } from "./options.ts";
+import { clampTriangles, isItemKind, isWorldKind, kindOf, MOTION, OPTIONS_FOR, usualTriangles, WORDS, PACES, USUAL_PACE } from "./options.ts";
 import type { Preset } from "./presets.ts";
 
 export { AppError };
@@ -228,10 +228,10 @@ export const TOOLS: Tool[] = [
     inputSchema: obj({
       preset: text("The preset's id, from list_presets.", 60), kind: { type: "string", enum: KINDS, description: "What to make. list_presets tells which kinds a preset can make. Things that are held are a weapon, shield or item; what stands on the floor is a prop." },
       description: text("What it looks like: shape, clothes, what it holds, mood. Only the model itself, no scene. Example: a round old innkeeper with a white mustache, apron and wooden club."),
-      triangles, options, images, variation: { type: "integer", minimum: 1, maximum: 99, default: 1, description: "The same words twice give the same job. For another model from exactly the same words, use 2, 3 and so on." },
+      triangles, options, pace: { type: "string", enum: PACES, default: USUAL_PACE, description: "quick is good for most models. careful thinks longer and polishes more: about twice the time and twice as much of the owner's Claude plan. Use it only when the owner asks for it or the model matters most." }, images, variation: { type: "integer", minimum: 1, maximum: 99, default: 1, description: "The same words twice give the same job. For another model from exactly the same words, use 2, 3 and so on." },
     }, ["preset", "kind", "description"]),
     async run(a, c) {
-      const body = { preset: a.preset, body: a.kind, description: a.description, images: readImages(a.images ?? []), ...(a.triangles ? { triangles: a.triangles } : {}), ...(a.options ? { options: a.options } : {}) };
+      const body = { preset: a.preset, body: a.kind, description: a.description, images: readImages(a.images ?? []), ...(a.triangles ? { triangles: a.triangles } : {}), ...(a.options ? { options: a.options } : {}), ...(a.pace ? { pace: a.pace } : {}) };
       return start("/api/jobs", body, requestId("create", body, a.variation ?? 1), c);
     },
   },

@@ -7,7 +7,7 @@ import { demoFile } from "./demos.ts";
 import { ENGINES, exportVersion, type Engine, type Exported } from "./export.ts";
 import { isPreset, jobDir, type Image, type Tools } from "./job.ts";
 import { Library, moveToTrash, type Trash } from "./library.ts";
-import { readOptions, readPresetOptions, readTriangles } from "./options.ts";
+import { readOptions, readPace, readPresetOptions, readTriangles } from "./options.ts";
 import { ROOT } from "./paths.ts";
 import { SAMPLES } from "./preset-build.ts";
 import { Presets } from "./presets.ts";
@@ -57,7 +57,7 @@ export async function startServer(o: AppOptions): Promise<App> {
     if (kind === "jobs" && method === "POST" && !id) {
       const preset = text(body.preset, "preset"), wanted = optional(body, "body"), colors = Object.keys(presets.list().find((p) => p.slug === preset)?.approved?.palette ?? {});
       const triangles = readTriangles(body.triangles, wanted.body), options = readOptions(body.options, wanted.body, colors);
-      const job = { preset, description: text(body.description ?? "", "description", 20_000), images: images(body.images), ...wanted, ...(triangles ? { triangles } : {}), ...(options ? { options } : {}), ...optional(body, "requestId") };
+      const job = { preset, description: text(body.description ?? "", "description", 20_000), images: images(body.images), ...wanted, ...(triangles ? { triangles } : {}), ...(options ? { options } : {}), pace: readPace(body.pace), ...optional(body, "requestId") };
       await ready();
       return queue.create(job);
     }

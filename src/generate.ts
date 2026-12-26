@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { requireBlender } from "./blender.ts";
 import { describe, runJob, type Status } from "./job.ts";
-import { isItemKind, ITEM_KINDS, readTriangles } from "./options.ts";
+import { isItemKind, ITEM_KINDS, readTriangles, USUAL_PACE } from "./options.ts";
 import { home, ROOT } from "./paths.ts";
 import { PHASE_WORDS } from "./phases.ts";
 
@@ -13,7 +13,7 @@ const ENDINGS: Record<Status, string> = {
   failed: "It did not work.", interrupted: "Stopped.", paused: "Paused.",
 };
 
-const { values, positionals } = parseArgs({ allowPositionals: true, options: { preset: { type: "string", default: "xyz" }, kind: { type: "string" }, triangles: { type: "string" } } });
+const { values, positionals } = parseArgs({ allowPositionals: true, options: { preset: { type: "string", default: "xyz" }, kind: { type: "string" }, triangles: { type: "string" }, careful: { type: "boolean" } } });
 const description = positionals.join(" "), presetDir = join(ROOT, "presets", values.preset), body = values.kind;
 if (!description.trim()) fail('Describe the character, for example: npm run generate -- "old blacksmith with a huge hammer"');
 if (!/^[a-z0-9_-]+$/i.test(values.preset) || !existsSync(join(presetDir, "preset.json"))) fail(`There is no preset called "${values.preset}".`);
@@ -29,7 +29,7 @@ const clock = () => { const s = Math.round((Date.now() - start) / 1000); return 
 const say = (text: string) => console.log(`[${clock()}] ${text}`);
 let told = 0;
 const job = await runJob({
-  description, presetDir, ...(body ? { body } : {}), ...(values.triangles ? { triangles: Number(values.triangles) } : {}), home: home(), signal: stop.signal, onStep: (p) => say(PHASE_WORDS[p]),
+  description, presetDir, ...(body ? { body } : {}), ...(values.triangles ? { triangles: Number(values.triangles) } : {}), pace: values.careful ? "careful" : USUAL_PACE, home: home(), signal: stop.signal, onStep: (p) => say(PHASE_WORDS[p]),
   onSave: (j) => { for (const r of j.rounds.slice(told)) say(describe(r)); told = j.rounds.length; },
 });
 const dir = join(home(), "jobs", job.id), round = job.rounds.find((r) => r.n === job.bestRound);

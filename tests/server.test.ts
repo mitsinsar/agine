@@ -258,3 +258,10 @@ test("items and gear through the web address", async () => {
   expect((await call("POST", "/api/jobs", { preset: "xyz", description: "a sword", body: "weapon", triangles: 200, options: { weapon: "heavy" } })).json()).toMatchObject({ body: "weapon", triangles: 200 });
   expect((await call("POST", "/api/models/nobody/gear", { version: 1, weapon: "none" })).status).toBe(404);
 });
+
+test("a new model is made quickly unless the owner wants it careful", async () => {
+  const pace = async (more: object) => { const r = await call("POST", "/api/jobs", { preset: "xyz", description: "a smith", ...more }); return r.status === 200 ? r.json().pace : r.text; };
+  expect(await pace({})).toBe("quick");
+  expect(await pace({ pace: "careful" })).toBe("careful");
+  expect(await pace({ pace: "sloppy" })).toMatch(/Choose quick or careful/);
+});

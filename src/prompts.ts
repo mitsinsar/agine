@@ -140,7 +140,7 @@ ${preset ? e.message : `${e.type}: ${e.message}`}
 Fix ${preset ? "the files" : file}, and look for the same mistake elsewhere.`;
 }
 
-export function reviewPrompt(round: number, problems: { id: string; detail: string }[], notes: string[] = [], body?: string) {
+export function reviewPrompt(round: number, problems: { id: string; detail: string }[], notes: string[] = [], body?: string, quick = false) {
   const { file } = about(body), item = isItemKind(body), world = isWorldKind(body);
   return `Round ${round} was built. ${problems.length ? `These checks failed and must be fixed:\n${problems.map((c) => `- ${c.id}: ${c.detail}`).join("\n")}` : "Every check passed."}${notes.length ? `\n\nThis is not a failure, but improve it if you can do so without harming the look:\n${notes.map((n) => `- ${n}`).join("\n")}` : ""}
 
@@ -153,7 +153,9 @@ Look for:
 - Silhouette: would you know ${item ? "what it is" : "this character"} from its outline alone? Is anything too small or too thin?${item ? "\n- Size: is it as large as it should be, next to the person?" : ""}${world ? "\n- Scale: do doors, seats, steps and handles fit that person?\n- Every side: is the back as finished as the front? Do moving parts turn around the right edge, and is there something to see behind them?" : ""}
 - Gaps, floating parts, parts poking through each other${item ? "." : ", clothing that tears away when the legs or arms move.\n- Face, hair, hands or paws that look wrong from any side."}
 
-If something is wrong, edit ${file}. If ${problems.length ? "the checks above cannot be fixed" : "it is good"}, finish without changing the file and say so in one sentence.`;
+${quick && !problems.length ? `This build is good enough to keep. Edit ${file} only for something a player would see as a mistake at a glance: a part of the description is missing or too weak, or a shape looks like a leftover, such as a strap or sash that lies on the front without going around, or a flat strip that belongs to nothing. Do not polish.
+
+` : ""}If something is wrong, edit ${file}. If ${problems.length ? "the checks above cannot be fixed" : "it is good"}, finish without changing the file and say so in one sentence.`;
 }
 
 export function unchangedPrompt(hasFile: boolean, change = false, preset = false, body?: string) {

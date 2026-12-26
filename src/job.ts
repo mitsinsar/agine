@@ -4,7 +4,7 @@ import { basename, join } from "node:path";
 import { buildAndInspect, scriptName, type BuildError, type Report } from "./blender.ts";
 import { ClaudeError, runClaude } from "./claude.ts";
 import type { Colors } from "./colors.ts";
-import { isItemKind, isWorldKind, usualTriangles, type Motion, type Options, type PresetOptions } from "./options.ts";
+import { isItemKind, isWorldKind, usualTriangles, type Motion, type Options, type Pace, type PresetOptions } from "./options.ts";
 import { Live, type OnLive } from "./live.ts";
 import { KIT, ROOT } from "./paths.ts";
 import { nextPhase, type Phase } from "./phases.ts";
@@ -22,6 +22,8 @@ export type JobState = {
   description: string; request?: string; fromVersion?: number; images: string[]; body?: string; bodies?: string[];
   /** How many triangles the owner chose, and the other choices. */
   triangles?: number; options?: Options;
+  /** Only for a new model. Without it, Claude works carefully. */
+  pace?: Pace;
   /** The most it may have when the owner chose no number: what its gear needs is on top of the usual. */
   limit?: number;
   /** How many triangles of the limit are for gear from the library. */
@@ -41,7 +43,7 @@ export type JobState = {
 };
 export type Image = { type: "png" | "jpg" | "webp" | "gif"; data: Buffer };
 type Where = { presetDir: string; home: string };
-type CreateOptions = Where & { description: string; preset?: string; images?: Image[]; body?: string; triangles?: number; options?: Options; requestId?: string };
+type CreateOptions = Where & { description: string; preset?: string; images?: Image[]; body?: string; triangles?: number; options?: Options; pace?: Pace; requestId?: string };
 type ChangeOptions = Where & {
   request: string; script: string; version: number; preset?: string; /** Only for a weapon, shield or item. */ body?: string; images?: Image[]; triangles?: number; limit?: number; gear?: GearTriangles; colors?: Colors; options?: Options; requestId?: string;
   model: { id: string; workJob: string; sessionId?: string; sessionCost?: number; description: string };
@@ -62,7 +64,7 @@ export function saveJob(home: string, job: JobState) {
 export function createJob(o: CreateOptions): JobState {
   if (!o.description.trim() && !o.images?.length) throw new Error("Describe it first, or add an image.");
   const id = jobId(o.description || "from-images");
-  return write(o, { id, kind: "create", workJob: id, description: o.description, ...(o.body ? { body: o.body } : {}), ...chosen(o), bodies: bodiesOf(o.presetDir), sessionCost: 0, costBefore: 0 });
+  return write(o, { id, kind: "create", workJob: id, description: o.description, ...(o.body ? { body: o.body } : {}), ...chosen(o), ...(o.pace ? { pace: o.pace } : {}), bodies: bodiesOf(o.presetDir), sessionCost: 0, costBefore: 0 });
 }
 
 const chosen = (o: Pick<CreateOptions, "triangles" | "options">) => ({ ...(o.triangles ? { triangles: o.triangles } : {}), ...(o.options ? { options: o.options } : {}) });
@@ -211,7 +213,7 @@ export async function continueJob(start: JobState, o: JobContext, overrides: Par
         const files = (forPreset ? PRESET_SOURCES.map((f) => join(dir, f)) : [script]).filter((f) => existsSync(f)).map((f) => [f, readFileSync(f)] as const);
         const onRestart = () => { for (const [f, was] of files) writeFileSync(f, was); step(job.rounds.length ? "checking" : "reading"); };
         try {
-          answer = await claude({ cwd: dir, prompt, sessionId: job.sessionId, signal, onRestart, onWork: (w) => step(nextPhase(phase!, w, job.rounds.length > 0)), ...(live ? { onDraft: live.draft } : {}) });
+          answer = await claude({ cwd: dir, prompt, sessionId: job.sessionId, signal, ...(job.pace === "quick" ? { effort: "low" as const } : {}), onRestart, onWork: (w) => step(nextPhase(phase!, w, job.rounds.length > 0)), ...(live ? { onDraft: live.draft } : {}) });
         } catch (e) {
           if (!(e instanceof ClaudeError && e.problem === "no_session" && job.sessionId)) throw e;
           delete job.sessionId;
@@ -287,7 +289,7 @@ function freshPrompt(job: JobState) {
 
 function afterBuild(job: JobState, r: Round) {
   if (r.error) return errorPrompt(r.error, isPreset(job), job.body);
-  return isPreset(job) ? presetReviewPrompt(r.n, r.failed) : reviewPrompt(r.n, r.failed, r.notes, job.body);
+  return isPreset(job) ? presetReviewPrompt(r.n, r.failed) : reviewPrompt(r.n, r.failed, r.notes, job.body, job.pace === "quick");
 }
 
 export const isPreset = (job: Pick<JobState, "kind">) => job.kind === "preset" || job.kind === "preset_change";

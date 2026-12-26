@@ -61,6 +61,11 @@ export function toSlider(triangles: number, body?: string) {
   return 100 * Math.log(clampTriangles(triangles, body) / low) / Math.log(high / low);
 }
 
+/** How much Claude thinks about a new model, and how long it polishes. */
+export const PACES = ["quick", "careful"] as const;
+export type Pace = (typeof PACES)[number];
+export const USUAL_PACE: Pace = "quick";
+
 const no = (why: string): never => { throw new Error(why); };
 const say = (n: number) => n.toLocaleString("en-US");
 
@@ -69,6 +74,11 @@ export function readTriangles(value: unknown, body?: string): number | undefined
   if (typeof value !== "number" || !Number.isInteger(value)) return no("The number of triangles must be a whole number.");
   const [low, high] = limits(body);
   return value < low || value > high ? no(`Choose from ${say(low)} to ${say(high)} triangles.`) : value;
+}
+
+export function readPace(value: unknown): Pace {
+  if (value === undefined) return USUAL_PACE;
+  return PACES.find((p) => p === value) ?? no("Choose quick or careful.");
 }
 
 function object(value: unknown, allowed: readonly string[]): [string, unknown][] {

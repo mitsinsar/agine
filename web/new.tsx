@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { OPTIONS_FOR, rangeOf, usualTriangles, type Options } from "../src/options.ts";
+import { OPTIONS_FOR, rangeOf, USUAL_PACE, usualTriangles, type Options, type Pace } from "../src/options.ts";
 import { send, type Job, type State } from "./api.ts";
 import { draft } from "./draft.ts";
 import { Choice, ModelOptions } from "./options.tsx";
@@ -7,13 +7,17 @@ import { Icon, Images, plainImages, Select, useAction } from "./parts.tsx";
 import { Count, DemoStage, Slider } from "./triangles.tsx";
 import { GROUPS, KINDS } from "./words.ts";
 
-const last = { preset: "", kind: "character" as string };
+const last = { preset: "", kind: "character" as string, pace: USUAL_PACE };
+const PACE: [Pace, string, string][] = [
+  ["quick", "Quick", "Good for most models"],
+  ["careful", "Careful", "More polish, about twice the time and usage"],
+];
 
 export function NewPage({ state }: { state: State }) {
   const ready = state.presets.filter((p) => p.approved), asked = new URLSearchParams(location.hash.split("?")[1]);
   const wanted = asked.get("preset") ?? last.preset;
   const [preset, setPreset] = useState(ready.some((p) => p.slug === wanted) ? wanted : ready[0]?.slug ?? ""), [kindId, setKind] = useState(asked.get("kind") ?? last.kind);
-  const [description, setDescription] = useState(draft.description), [images, setImages] = useState(draft.images), [options, setOptions] = useState<Options>({}), [human, setHuman] = useState(false);
+  const [description, setDescription] = useState(draft.description), [images, setImages] = useState(draft.images), [options, setOptions] = useState<Options>({}), [human, setHuman] = useState(false), [pace, setPace] = useState(last.pace);
   const [numbers, setNumbers] = useState<Partial<Record<string, number>>>({});            // empty until the owner moves the slider
   const { busy, error, run } = useAction(), requestId = useRef(crypto.randomUUID());
   useEffect(() => { Object.assign(draft, { description: "", images: [] }); }, []);
@@ -25,8 +29,8 @@ export function NewPage({ state }: { state: State }) {
   if (fits.colors) { const known = fits.colors.filter((c) => c in palette); if (known.length) fits.colors = known; else delete fits.colors; }
   const set = Object.keys(fits).length + (human && kind.id === "character" ? 1 : 0), waiting = state.jobs.filter((j) => j.status === "running" || j.status === "queued").length;
   const create = () => run(async () => {
-    Object.assign(last, { preset, kind: kind.id });
-    const job = await send<Job>("POST", "/api/jobs", { preset, description, images: plainImages(images), ...(body ? { body } : {}), triangles, options: fits, requestId: requestId.current });
+    Object.assign(last, { preset, kind: kind.id, pace });
+    const job = await send<Job>("POST", "/api/jobs", { preset, description, images: plainImages(images), ...(body ? { body } : {}), triangles, options: fits, pace, requestId: requestId.current });
     location.hash = `#/model/${job.id}`;
   });
   const number = { value: triangles, body, onChange: (n: number) => setNumbers({ ...numbers, [range]: n }) };
@@ -49,6 +53,9 @@ export function NewPage({ state }: { state: State }) {
         <div className="pair">
           <Select label="Preset" value={preset} onChange={setPreset}>{ready.map((p) => <option key={p.slug} value={p.slug}>{p.name}</option>)}</Select>
           <Images images={images} label="Images, up to 6" onChange={setImages} />
+        </div>
+        <div className="pace" role="radiogroup" aria-label="How carefully to make it">
+          {PACE.map(([id, name, hint]) => <label key={id}><input type="radio" name="pace" checked={pace === id} onChange={() => setPace(id)} /><span><b>{name}</b><small>{hint}</small></span></label>)}
         </div>
         <details className="more"><summary>More options{set > 0 && <span className="news">{set} set</span>}<Icon name="down" /></summary>
           <div className="options">
