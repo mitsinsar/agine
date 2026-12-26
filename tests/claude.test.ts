@@ -63,9 +63,11 @@ test("aborting stops it", async () => {
 
 test("a connection that goes silent is started again once", async () => {
   vi.stubEnv("FAKE_CLAUDE", "stall_once");
-  expect((await runClaude({ cwd, prompt: "hi", sessionId: "s-9", quietMs: 600 })).text).toBe("Done.");
+  let restarts = 0;
+  expect((await runClaude({ cwd, prompt: "hi", sessionId: "s-9", quietMs: 600, onRestart: () => { restarts++; } })).text).toBe("Done.");
+  expect(restarts).toBe(1);
   expect(calls()).toHaveLength(2);
-  expect(calls()[1]).toMatchObject({ args: calls()[0].args, input: "hi" });
+  expect(calls()[1]).toMatchObject({ args: calls()[0].args, input: expect.stringMatching(/connection was lost[^]*as they were[^]*hi$/) });
 });
 
 test("silence twice in a row is reported", async () => {

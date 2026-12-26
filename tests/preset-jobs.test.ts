@@ -153,3 +153,23 @@ test("the style is written file by file, so progress shows and the first picture
   expect(p).toMatch(/Write the files one at a time, in this order/);
   expect(p).toMatch(/do not work out the next ones first/);
 });
+
+test("a change replaces the draft but moves the old one to the Trash", async () => {
+  make(); await idle();
+  writeFileSync(join(home, "presets/dark-sea/draft/mine.txt"), "liked");
+  const trashed: string[] = [];
+  presets["trash"] = async (p) => { trashed.push(readFileSync(join(p, "mine.txt"), "utf8")); rmSync(p, { recursive: true }); };
+  queue.changePreset({ slug: "dark-sea", request: "smaller heads" }); await idle();
+  expect(trashed).toEqual(["liked"]);
+  expect(presets.list().find((p) => p.slug === "dark-sea")!.draft!.request).toBe("smaller heads");
+});
+
+test("a change starts from the version the owner is looking at", async () => {
+  make(); await idle(); queue.approvePreset("dark-sea");
+  queue.changePreset({ slug: "dark-sea", request: "smaller heads" }); await idle();
+  writeFileSync(join(presets.dir("dark-sea", 1), "parts.py"), "approved parts");
+  writeFileSync(join(presets.dir("dark-sea", "draft"), "parts.py"), "draft parts");
+  let seen = ""; act = (o) => { seen = readFileSync(join(o.cwd, "parts.py"), "utf8"); edit(o); };
+  queue.changePreset({ slug: "dark-sea", request: "bluer", from: "approved" }); await idle();
+  expect(seen).toBe("approved parts");
+});

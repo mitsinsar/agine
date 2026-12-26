@@ -18,6 +18,8 @@ export type JobState = {
   preset: string; presetVersion: number; presetName?: string;
   sessionId?: string; sessionCost: number; costBefore: number;
   rounds: Round[]; bestRound?: number; costUsd: number; seconds: number; message?: string; note?: string;
+  /** More than the usual number when the owner asked to try again. */
+  maxBuilds?: number;
   /** What a waiting job was before it was continued. */
   resume?: Status;
   /** In the library or given up, so there is nothing left to do. */
@@ -107,6 +109,7 @@ export async function runJob(o: JobOptions, overrides: Partial<Tools> = {}): Pro
 export async function continueJob(start: JobState, o: JobContext, overrides: Partial<Tools> = {}): Promise<JobState> {
   const { claude, build, buildPreset, maxBuilds, maxMs } = { ...defaults, ...overrides };
   const { message: _, resume, ...rest } = structuredClone(start), from = resume ?? start.status, job: JobState = { ...rest, status: "running" };
+  if (from === "failed") job.maxBuilds = job.rounds.length + maxBuilds;
   const own = jobDir(o.home, job.id), dir = jobDir(o.home, job.workJob), script = join(dir, "character.py"), cannot = join(dir, "cannot.txt");
   if (!isPreset(job)) job.bodies = bodiesOf(o.presetDir);
   const forPreset = isPreset(job), changing = job.kind === "change" || job.kind === "preset_change", thing = forPreset ? "style" : "character";
@@ -137,12 +140,14 @@ export async function continueJob(start: JobState, o: JobContext, overrides: Par
   let prompt = from === "needs_body" && job.sessionId ? insistPrompt(job) : nextPrompt(job), reminded = false;
   let written = read() !== source;
   try {
-    while (job.rounds.length < maxBuilds) {
+    while (job.rounds.length < (job.maxBuilds ?? maxBuilds)) {
       if (!written) {
         step(job.rounds.length ? "Claude is looking at the result" : `Claude is ${changing ? "changing" : "designing"} the ${thing}`);
         let answer;
+        const files = (forPreset ? PRESET_SOURCES.map((f) => join(dir, f)) : [script]).filter((f) => existsSync(f)).map((f) => [f, readFileSync(f)] as const);
+        const onRestart = () => { for (const [f, was] of files) writeFileSync(f, was); };
         try {
-          answer = await claude({ cwd: dir, prompt, sessionId: job.sessionId, signal, onText: (t) => o.onStep?.(`Claude: ${t}`) });
+          answer = await claude({ cwd: dir, prompt, sessionId: job.sessionId, signal, onRestart, onText: (t) => o.onStep?.(`Claude: ${t}`) });
         } catch (e) {
           if (!(e instanceof ClaudeError && e.problem === "no_session" && job.sessionId)) throw e;
           delete job.sessionId;
@@ -225,7 +230,7 @@ function nextRound(dir: string) {
   return 1 + (existsSync(folder) ? Math.max(0, ...readdirSync(folder).map(Number).filter(Number.isInteger)) : 0);
 }
 
-const passed = (r: Round) => !r.error && !r.failed.length;
+export const passed = (r: Round) => !r.error && !r.failed.length;
 
 function best(rounds: Round[]) {
   let found: Round | undefined;
@@ -245,10 +250,10 @@ function describe(r: Round) {
   return `Round ${r.n}: ${r.failed.length ? r.failed.map((c) => c.detail).join("; ") : "every check passed"}`;
 }
 
-/** The job folder, with copies of what Claude reads. The build never uses these copies. */
 /** The bodies a preset version can build. Versions from before animals do not say. */
 export const bodiesOf = (presetDir: string): string[] => JSON.parse(readFileSync(join(presetDir, "preset.json"), "utf8")).bodies ?? ["humanoid"];
 
+/** The job folder, with copies of what Claude reads. The build never uses these copies. */
 function prepare(dir: string, presetDir: string) {
   const reference = join(dir, "reference");
   mkdirSync(join(reference, "agine"), { recursive: true });

@@ -58,6 +58,7 @@ export async function startServer(o: AppOptions): Promise<App> {
       return queue.create(job);
     }
     if (kind === "jobs" && method === "POST" && sub === "continue") { await ready(); queue.continue(id, optional(body, "body")); return {}; }
+    if (kind === "jobs" && method === "POST" && sub === "keep") { queue.keep(id); return {}; }
     if (kind === "jobs" && method === "DELETE" && id) { await queue.cancel(id); return {}; }
     if (kind === "presets" && method === "POST") {
       const wish = { images: images(body.images), ...optional(body, "requestId") };
@@ -67,7 +68,7 @@ export async function startServer(o: AppOptions): Promise<App> {
         return queue.createPreset(made);
       }
       if (!presets.has(id)) throw missing();
-      if (sub === "change") { const request = text(body.request ?? "", "request", 20_000); await ready(); return queue.changePreset({ slug: id, request, ...wish }); }
+      if (sub === "change") { const request = text(body.request ?? "", "request", 20_000); await ready(); return queue.changePreset({ slug: id, request, ...(body.from === "approved" || body.from === "draft" ? { from: body.from } : {}), ...wish }); }
       if (sub === "approve") { queue.approvePreset(id); return {}; }
       if (sub === "discard") { await queue.discardPreset(id); return {}; }
     }
@@ -86,7 +87,7 @@ export async function startServer(o: AppOptions): Promise<App> {
       if (method === "POST" && sub === "versions" && Number.isInteger(n)) {
         if (action === "save") return library.save(id, n);
         if (action === "restore") return library.restore(id, n);
-        if (action === "discard") return await library.discard(id, n) ?? {};
+        if (action === "discard") return await queue.discardVersion(id, n) ?? {};
         if (action === "export") {
           const engine = ENGINES.find((e) => e.id === body.engine)?.id;
           if (!engine) throw new Problem(400, "Choose an engine.");

@@ -1,0 +1,41 @@
+# Agine
+
+Makes low-poly game characters from a description or pictures, with Claude Code and Blender, on your own Mac. Each one can walk, run and attack, and exports to Unity, Godot, Unreal or plain GLB.
+
+- **Library:** search and filter everything you made, play its animations, ask for changes, keep every version.
+- **Presets:** describe a game's style once, approve its two sample characters, and every new character follows it. XYZ is built in.
+- **Bodies:** human-shaped, with separate weapons and shields, or four-legged.
+
+## Start
+
+You need macOS, Node 22 or newer, Blender 5.2 and [Claude Code](https://code.claude.com), signed in.
+
+```bash
+npm install
+npm start
+```
+
+The page opens at http://127.0.0.1:5275. A character takes about 1 to 6 minutes and counts against your Claude usage. A preset takes longer.
+
+Everything you make is in `~/Agine`. Deleted models go to the Trash.
+
+## Settings
+
+Set these before `npm start` if you need them:
+
+| Name | Meaning | Normally |
+|---|---|---|
+| `AGINE_HOME` | where models, presets and jobs are kept | `~/Agine` |
+| `AGINE_PORT` | the page's port | `5275` |
+| `AGINE_MODEL` | the Claude model | `opus` |
+| `AGINE_BLENDER`, `AGINE_CLAUDE` | where the programs are | found by themselves |
+
+## Tests
+
+```bash
+npm test
+npm run test:blender
+npm run typecheck
+```
+
+Which engines the exports were tried in: [docs/engine-tests.md](docs/engine-tests.md).

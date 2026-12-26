@@ -151,3 +151,38 @@ test("a running job says what it is doing and since when", async () => {
   expect(job.stepSince).toBeGreaterThanOrEqual(started);
   await queue.cancel(id);
 });
+
+test("the only version of a model cannot be discarded while a change waits, so no hidden job holds the queue", async () => {
+  const q = open(), a = add(q, "one");
+  await until(() => library.list().length === 1 && !q.list().length);
+  limited = true;
+  const c = q.change({ model: a.id, version: 1, request: "limit" });
+  await until(() => status(q, c.id) === "paused");
+  await expect(q.discardVersion(a.id, 1)).rejects.toThrow(/in progress/);
+  expect(library.list()).toHaveLength(1);
+  await q.cancel(c.id);
+  await q.discardVersion(a.id, 1);
+  expect(library.list()).toEqual([]);
+});
+
+test("a good build can be kept when the job cannot go on", async () => {
+  const q = new Queue(home, library, presets, { build: fakeBuild, claude: async (o) => {
+    if (o.prompt.includes("was built")) throw new ClaudeError("usage_limit", "Limit reached.");
+    writeFileSync(join(o.cwd, "character.py"), "# one");
+    return { sessionId: "s-1", text: "ok", costUsd: 1 };
+  } });
+  queues.push(q); q.start();
+  const a = add(q, "one");
+  await until(() => status(q, a.id) === "paused");
+  q.keep(a.id);
+  expect(library.get(a.id).versions).toMatchObject([{ n: 1, status: "draft" }]);
+  expect(q.list()).toEqual([]);
+  expect(q.held).toBeUndefined();
+});
+
+test("a job without a build has nothing to keep", async () => {
+  limited = true;
+  const q = open(), a = add(q, "limit");
+  await until(() => status(q, a.id) === "paused");
+  expect(() => q.keep(a.id)).toThrow(/no build/i);
+});

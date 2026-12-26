@@ -23,6 +23,7 @@ def measure(**given):
         if not lo <= given[name] <= hi: raise ValueError(f"{name} is {given[name]}, but must be from {lo} to {hi}")
     L, length = given["leg"], given["length"]
     if length < .9 * L: raise ValueError(f"length {length} is too short for leg {L}: the paws would run into each other. Use at least 0.9 * leg")
+    if length > 3.2 * L: raise ValueError(f"length {length} is too long for leg {L}: the legs could not reach the floor in the bite. Use at most 3.2 * leg")
     front, back, spine = -length / 2, length / 2, L * 1.06
     a, t = math.radians(given["neck_angle"]), math.radians(given["tail_angle"])
     neck = (front - .02, spine + .02)

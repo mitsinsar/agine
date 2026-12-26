@@ -30,10 +30,10 @@ function Finished({ state, model }: { state: State; model: Model }) {
   const preset = state.presets.find((p) => p.slug === model.preset);
   return (
     <div className="model">
-      <Stage name={model.name} weapon={model.weapon} src={`/files/models/${model.id}/${v.n}/character.glb`} />
+      <Stage name={model.name} weapon={v.weapon} src={`/files/models/${model.id}/${v.n}/character.glb`} />
       <div className="side">
         <Title model={model} />
-        <p className="hint">{preset?.name ?? model.preset}, {say(BODIES, model.body).toLowerCase()}{model.weapon && `, ${say(WEAPONS, model.weapon).toLowerCase()}`}{v.weaponNote && `. ${v.weaponNote}`}</p>
+        <p className="hint">{preset?.name ?? model.preset}, {say(BODIES, v.body).toLowerCase()}{v.weapon && `, ${say(WEAPONS, v.weapon).toLowerCase()}`}{v.weaponNote && `. ${v.weaponNote}`}</p>
 
         {model.versions.length > 1 && (
           <div className="versions" role="group" aria-label="Versions">
@@ -48,7 +48,6 @@ function Finished({ state, model }: { state: State; model: Model }) {
         </div>
         {act.error && <p className="problem" role="alert">{act.error}</p>}
         {v.problems.length > 0 ? <div className="problems"><strong>Problems that are left</strong><ul>{v.problems.map((p) => <li key={p}>{p}</li>)}</ul></div> : <p>All checks passed.</p>}
-        {v.weaponNote && <p className="hint">{v.weaponNote}</p>}
 
         <section>
           <h2>Change</h2>
@@ -73,7 +72,7 @@ function Finished({ state, model }: { state: State; model: Model }) {
       {asking === "delete" && <Confirm title={`Delete ${model.name}?`} action="Move to Trash" onClose={() => setAsking(undefined)} onDo={() => send("DELETE", path)}>
         <p>{model.versions.length === 1 ? "The model moves" : `The model and its ${model.versions.length} versions move`} to the Trash.{job && " The change in progress is canceled."}</p></Confirm>}
       {asking === "discard" && <Confirm title={`Discard version ${v.n}?`} action="Move to Trash" onClose={() => setAsking(undefined)} onDo={async () => { await send("POST", `${path}/versions/${v.n}/discard`); await refreshNow(); }}>
-        <p>{model.versions.length === 1 ? "It is the only version, so the whole model moves to the Trash." : "It moves to the Trash. The other versions stay."}</p></Confirm>}
+        <p>{model.versions.length === 1 ? job ? "Finish or cancel the change first: it is the only version." : "It is the only version, so the whole model moves to the Trash." : "It moves to the Trash. The other versions stay."}</p></Confirm>}
     </div>
   );
 }

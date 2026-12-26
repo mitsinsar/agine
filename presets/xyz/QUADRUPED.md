@@ -17,7 +17,7 @@ def body(m, b): ...             # the whole animal
 
 - Animals hold no gear and always bite, so there is no `weapon(m)`, no `shield(m)` and no `weapon_type`. Saddles, collars, armor, horns and tusks are part of the body.
 - `BUILD`, in meters and degrees. This is the main tool for silhouette, so use the range:
-  `leg` .30-.95 (floor to the top of the leg), `length` .35-1.6 (front legs to back legs, at least .9 x leg), `hip_x` .05-.28 (half the distance between the legs),
+  `leg` .30-.95 (floor to the top of the leg), `length` .35-1.6 (front legs to back legs, from .9 to 3.2 x leg), `hip_x` .05-.28 (half the distance between the legs),
   `neck` .05-.80, `neck_angle` -20 to 85 (0 points ahead, 85 almost straight up), `head` .14-.60 (back of the skull to the nose), `tail` .05-1.0, `tail_angle` -80 to 80 (0 points straight back, negative hangs).
   A wolf is about leg .55 and length .74, a boar .42 and .80, a horse .95 and 1.05, a bear .60 and .95.
 - `FIT`: `stance_width` 0-.08, `neck_lift` -30 to 30 (carries the neck higher or lower in every animation).

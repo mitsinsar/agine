@@ -18,7 +18,7 @@ export function LibraryPage({ state }: { state: State }) {
   const set = (to: Partial<typeof remembered>) => setFilter(Object.assign(remembered, { ...filter, ...to }) && { ...remembered });
   const { models, jobs, presets } = state;
   const shown = useMemo(() => models.filter((m) => matches(m, filter.search) && (!filter.preset || m.preset === filter.preset) && (!filter.body || m.body === filter.body) && (!filter.weapon || m.weapon === filter.weapon)), [models, filter]);
-  const active = Object.values(filter).some(Boolean), all = jobs.filter((j) => j.kind === "create").reverse(), changing = new Set(jobs.map((j) => j.modelId));
+  const active = Object.values(filter).some(Boolean), all = jobs.filter((j) => j.kind === "create").reverse(), changing = new Map(jobs.map((j) => [j.modelId, j.status]));
   // a job has no name, tags or weapon yet, so only the search, the preset and a chosen body can match it
   const making = all.filter((j) => matches({ name: "", description: j.description, tags: [] }, filter.search) && (!filter.preset || j.preset === filter.preset) && (!filter.body || j.body === filter.body) && !filter.weapon);
   const pick = (name: "preset" | "body" | "weapon", label: string, options: [string, string][]) => (
@@ -49,7 +49,7 @@ export function LibraryPage({ state }: { state: State }) {
           </li>
         ))}
         {shown.map((m) => {
-          const v = m.versions.find((v) => v.n === m.current)!, newer = m.versions.some((x) => x.status === "draft" && x.n !== m.current);
+          const v = m.versions.find((v) => v.n === m.current)!, newer = m.versions.some((x) => x.status === "draft" && x.n > m.current);
           return (
             <li className="tile" key={m.id}>
               <a href={`#/model/${m.id}`}>
@@ -57,7 +57,7 @@ export function LibraryPage({ state }: { state: State }) {
                 <strong>{m.name}</strong>
                 <span className="hint">{presets.find((p) => p.slug === m.preset)?.name ?? m.preset}, {say(m.weapon ? WEAPONS : BODIES, m.weapon || m.body).toLowerCase()}</span>
                 <span className="badges">
-                  {changing.has(m.id) && <span className="badge">Changing</span>}
+                  {changing.has(m.id) && <span className="badge">{changing.get(m.id) === "running" ? "Changing" : changing.get(m.id) === "queued" ? "Change waiting" : "Change stopped"}</span>}
                   {v.status === "draft" && <span className="badge">Draft</span>}
                   {newer && <span className="badge">New version to review</span>}
                   {v.problems.length > 0 && <span className="badge warn">{v.problems.length} {v.problems.length === 1 ? "problem" : "problems"}</span>}

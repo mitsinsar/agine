@@ -6,11 +6,13 @@ import type { Report } from "./blender.ts";
 import { jobDir, type JobState } from "./job.ts";
 
 export type Version = {
-  n: number; status: "draft" | "saved"; created: string; jobId: string; request?: string; note?: string; weaponNote?: string;
+  n: number; status: "draft" | "saved"; created: string; jobId: string; request?: string; note?: string; weapon: string; body: string; weaponNote?: string;
   problems: string[]; triangles: number; height: number; speeds: { walk: number; run: number }; rounds: number; seconds: number; costUsd: number;
 };
 export type Model = {
-  id: string; name: string; description: string; tags: string[]; preset: string; presetVersion: number; body: string; weapon: string;
+  id: string; name: string; description: string; tags: string[]; preset: string; presetVersion: number;
+  /** Those of the current version. */
+  body: string; weapon: string;
   created: string; changed: string; current: number; nextVersion: number; versions: Version[];
   workJob: string; sessionId?: string; sessionCost: number;
 };
@@ -36,7 +38,8 @@ export class Library {
   get(id: string): Model {
     const file = join(this.dir(id), "model.json");
     if (!existsSync(file)) throw new Error("There is no model with this id.");
-    return JSON.parse(readFileSync(file, "utf8"));
+    const m: Model = JSON.parse(readFileSync(file, "utf8"));
+    return { ...m, versions: m.versions.map((v) => ({ ...v, weapon: v.weapon ?? m.weapon, body: v.body ?? m.body })) };
   }
 
   versionDir(id: string, n: number) { return join(this.dir(id), "versions", String(Math.trunc(n))); }
@@ -58,20 +61,20 @@ export class Library {
     renameSync(`${to}.part`, to);
 
     const version: Version = {
-      n, status: "draft", created: now, jobId: job.id, ...(job.request ? { request: job.request } : {}), ...(job.note ? { note: job.note } : {}),
+      n, status: "draft", created: now, jobId: job.id, weapon: report.meta.weapon_type, body: report.meta.body ?? "humanoid", ...(job.request ? { request: job.request } : {}), ...(job.note ? { note: job.note } : {}),
       ...(report.meta.weapon_note ? { weaponNote: report.meta.weapon_note } : {}),
       problems: report.checks.filter((c) => !c.ok && !c.warn_only).map((c) => c.detail), triangles: report.triangles, height: report.height, speeds: report.speeds,
       rounds: job.rounds.length, seconds: job.seconds, costUsd: job.costUsd,
     };
     const model: Model = old ?? {
       id, name: report.meta.name, description: job.description, tags: tidy(report.meta.tags), preset: job.preset, presetVersion: job.presetVersion,
-      body: report.meta.body ?? "humanoid", weapon: report.meta.weapon_type, created: now, changed: now, current: n, nextVersion: 1, versions: [], workJob: job.workJob, sessionCost: 0,
+      body: version.body, weapon: version.weapon, created: now, changed: now, current: n, nextVersion: 1, versions: [], workJob: job.workJob, sessionCost: 0,
     };
     // an unsaved draft gives way to the next one; a saved version stays until the owner saves another
     const shown = model.versions.find((v) => v.n === model.current);
     return this.write({
       ...model, versions: [...model.versions, version], nextVersion: n + 1, current: shown?.status === "saved" ? model.current : n,
-      weapon: report.meta.weapon_type, ...(job.sessionId ? { sessionId: job.sessionId } : {}), sessionCost: job.sessionCost,
+      ...(job.sessionId ? { sessionId: job.sessionId } : {}), sessionCost: job.sessionCost,
     });
   }
 
@@ -124,7 +127,8 @@ export class Library {
   }
 
   private write(m: Model) {
-    const to = { ...m, changed: new Date().toISOString() }, file = join(this.dir(m.id), "model.json");
+    const { weapon, body } = m.versions.find((v) => v.n === m.current)!;
+    const to = { ...m, weapon, body, changed: new Date().toISOString() }, file = join(this.dir(m.id), "model.json");
     writeFileSync(`${file}.tmp`, JSON.stringify(to, null, 1));
     renameSync(`${file}.tmp`, file);
     return to;

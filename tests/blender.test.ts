@@ -104,3 +104,8 @@ it.concurrent("a script that prints forever is stopped like any other", async ({
 it.concurrent("a script that prints a broken error line is a crash, not the end of the job", async ({ job, expect }) => {
   expect(await job.run(`print("AGINE_ERROR oops", flush=True); import os; os._exit(1)`)).toMatchObject({ ok: false, error: { type: "Crash" } });
 });
+
+it.concurrent("the app's environment does not reach generated code", async ({ job, expect }) => {
+  process.env.SOME_API_KEY = "sk-secret";
+  expect(await job.message(`import os; raise ValueError(os.environ.get("SOME_API_KEY", "nothing"))`)).toMatch(/ValueError: nothing/);
+});

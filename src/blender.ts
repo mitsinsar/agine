@@ -59,6 +59,9 @@ function parse(text: string): BuildError | undefined {
   } catch { /* the script printed something that only looks like an error line */ }
 }
 
+/** Generated code runs with this, so keys and tokens in the app's own environment stay out of it. */
+const plainEnv = () => Object.fromEntries(["PATH", "HOME", "USER", "LANG", "LC_ALL"].flatMap((k) => process.env[k] === undefined ? [] : [[k, process.env[k]]]));
+
 async function blender(step: string, args: string[], out: string, preset: string, kit: string, o: Pick<BuildOptions, "signal" | "timeoutMs">): Promise<BuildError | undefined> {
   let line: string | undefined;
   const temp = join(out, ".tmp"), timeoutMs = o.timeoutMs ?? 120_000;
@@ -69,7 +72,7 @@ async function blender(step: string, args: string[], out: string, preset: string
     const r = await runProcess("/usr/bin/sandbox-exec", [
       ...Object.entries(params).flatMap(([k, v]) => ["-D", `${k}=${v}`]), "-f", join(ROOT, "src/sandbox.sb"),
       file, "-b", "--factory-startup", ...args,
-    ], { cwd: out, env: { ...process.env, TMPDIR: temp }, timeoutMs, signal: o.signal, onLine: (l) => { if (l.startsWith(MARK)) line ??= l; } });
+    ], { cwd: out, env: { ...plainEnv(), TMPDIR: temp }, timeoutMs, signal: o.signal, onLine: (l) => { if (l.startsWith(MARK)) line ??= l; } });
     if (r.timedOut) return { type: "Timeout", message: `not finished after ${timeoutMs / 1000} seconds. Look for an endless loop or far too many shapes` };
     const said = line && parse(line.slice(MARK.length));
     if (said) return said;

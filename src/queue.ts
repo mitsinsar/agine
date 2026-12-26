@@ -1,15 +1,15 @@
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { bodiesOf, continueJob, createChange, createJob, createPresetChange, createPresetJob, isPreset, jobDir, saveJob, type Image, type JobState, type Tools } from "./job.ts";
+import { bodiesOf, continueJob, createChange, createJob, createPresetChange, createPresetJob, isPreset, jobDir, passed, saveJob, type Image, type JobState, type Tools } from "./job.ts";
 import type { Library } from "./library.ts";
 import { presetSources } from "./preset-build.ts";
 import { slugOf, type Presets } from "./presets.ts";
 
 const ENDED = new Set(["done", "done_with_problems"]);
 
-/** Runs jobs one at a time. The files on disk are the record, so the app can stop at any moment. */
 function checkBody(body: string | undefined, allowed: string[]) { if (body !== undefined && !allowed.includes(body)) throw new Error("This preset cannot make that body."); }
 
+/** Runs jobs one at a time. The files on disk are the record, so the app can stop at any moment. */
 export class Queue {
   private home: string;
   private library: Library;
@@ -79,11 +79,11 @@ export class Queue {
     return this.add(createPresetJob({ ...o, home: this.home, slug, name: o.name.trim().slice(0, 60), version: 1 }));
   }
 
-  changePreset(o: { slug: string; request: string; images?: Image[]; requestId?: string }) {
+  changePreset(o: { slug: string; request: string; from?: "draft" | "approved"; images?: Image[]; requestId?: string }) {
     const again = this.repeated(o.requestId);
     if (again) return again;
     if (this.presetJob(o.slug)) throw new Error("A change to this preset is already in progress. Finish or cancel it first.");
-    const { dir, name, about, next } = this.presets.current(o.slug);
+    const { dir, name, about, next } = this.presets.current(o.slug, o.from);
     return this.add(createPresetChange({ ...o, home: this.home, name, version: next, description: about.description, sources: presetSources(dir), workJob: about.workJob, sessionId: about.sessionId, sessionCost: about.sessionCost }));
   }
 
@@ -109,6 +109,22 @@ export class Queue {
     this.next();
   }
 
+  /** Ends a job that cannot go on, with the best build it has. */
+  keep(id: string) {
+    const job = this.jobs.get(id), round = job?.rounds.find((r) => r.n === job.bestRound);
+    if (!job || !["paused", "interrupted", "failed"].includes(job.status)) throw new Error("This job is still going on.");
+    if (!round) throw new Error("There is no build to keep yet.");
+    const { message: _, ...rest } = job;
+    this.file({ ...rest, status: passed(round) ? "done" : "done_with_problems" });
+    this.next();
+  }
+
+  /** Moves a draft to the Trash. The last version takes the model with it, so nothing may still be working on it. */
+  async discardVersion(id: string, n: number) {
+    if (this.library.get(id).versions.length === 1 && [...this.jobs.values()].some((j) => j.modelId === id)) throw new Error("A change to this model is in progress. Finish or cancel it first.");
+    return this.library.discard(id, n);
+  }
+
   async removeModel(id: string) {
     for (const j of [...this.jobs.values()]) if (j.modelId === id) { await this.cancel(j.id); rmSync(jobDir(this.home, j.id), { recursive: true, force: true }); }
     await this.library.remove(id);
@@ -122,7 +138,12 @@ export class Queue {
 
   private file(job: JobState) {
     try { if (isPreset(job)) this.presets.addDraft(job); else this.library.addVersion(job); this.close(job); }
-    catch (e) { this.put({ ...job, status: "failed", message: `The result could not be kept: ${(e as Error).message}` }); }
+    catch (e) {
+      const kept: JobState = { ...job, status: "failed", message: `The result could not be kept: ${(e as Error).message}` };
+      this.jobs.set(job.id, kept);
+      try { saveJob(this.home, kept); } catch { /* the disk may be full; the message still reaches the page */ }
+      this.changed();
+    }
   }
 
   private next() {

@@ -301,3 +301,30 @@ test("a preset version from before animals does not mention them", async () => {
   expect(end.status).toBe("needs_body");
   expect(prompts[0]).not.toContain("QUADRUPED.md");
 });
+
+test("trying again after six failed builds gives six more", async () => {
+  const t = setup([true, true, true, true, true, true, true, false], [crash, crash, crash, crash, crash, crash, built()]);
+  const failed = await t.job();
+  expect(failed).toMatchObject({ status: "failed" });
+  writeFileSync(join(home, "jobs", failed.id, "rounds/6/character.py"), "# version 6");      // the real build keeps its script
+  let turn = 0;
+  const again = await continueJob({ ...failed, status: "queued", resume: "failed" }, { home, presetDir }, {
+    claude: async (o) => { if (!turn++) writeFileSync(join(o.cwd, "character.py"), "# fixed"); return { sessionId: "s-1", text: "ok", costUsd: 9 }; },
+    build: async (o) => { mkdirSync(o.outDir, { recursive: true }); return built(); },
+  });
+  expect(turn).toBe(2);
+  expect(again).toMatchObject({ status: "done", bestRound: 7, maxBuilds: 12 });
+});
+
+test("when Claude's connection breaks, the turn starts over from the same file, so nothing is changed twice", async () => {
+  const seen: string[] = [];
+  const t = setup([true, (o) => {
+    const file = join(o.cwd, "character.py"), before = readFileSync(file, "utf8");
+    writeFileSync(file, "half changed");
+    writeFileSync(join(o.cwd, "cannot.txt"), "new");
+    o.onRestart!();
+    seen.push(readFileSync(file, "utf8"), before);
+  }], [built()]);
+  await t.job();
+  expect(seen).toEqual(["# version 1", "# version 1"]);
+});

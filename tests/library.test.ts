@@ -109,3 +109,20 @@ test("newest first", () => {
 });
 
 test.each(["..", "../jobs", "a/b", "", "."])("the id %j is refused", (id) => { expect(() => library.get(id)).toThrow(/no model/i); });
+
+test("each version keeps its own weapon and body, and the model shows those of the current one", async () => {
+  const meta = report().meta, first = library.addVersion(finishedJob(home))!;
+  library.save(first.id, 1);
+  const wolf = report({ meta: { ...meta, weapon_type: "", body: "quadruped" } });
+  const m = library.addVersion(finishedChange(home, first.id, first.workJob, 2, wolf))!;
+  expect(m).toMatchObject({ weapon: "heavy", body: "humanoid", versions: [{ weapon: "heavy", body: "humanoid" }, { weapon: "", body: "quadruped" }] });
+  expect(library.save(m.id, 2)).toMatchObject({ weapon: "", body: "quadruped" });
+  expect(library.restore(m.id, 1)).toMatchObject({ weapon: "heavy", body: "humanoid" });
+});
+
+test("a model from before versions had a weapon still shows it", () => {
+  const m = library.addVersion(finishedJob(home))!, file = join(home, "models", m.id, "model.json");
+  const { weapon: _w, body: _b, ...v } = m.versions[0]!;
+  writeFileSync(file, JSON.stringify({ ...m, versions: [v] }));
+  expect(library.get(m.id).versions[0]).toMatchObject({ weapon: "heavy", body: "humanoid" });
+});

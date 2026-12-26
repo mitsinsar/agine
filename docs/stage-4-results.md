@@ -6,6 +6,8 @@ Real runs with Claude Code and the XYZ preset, 26 December 2026.
 |---|---|---|---|---|
 | "a grey wolf that howls, scarred, with a torn ear" | All checks passed on every build. The howl, torn ear and flank scars read clearly, the eye scar is small. | 3 | 199 s | $0.66 |
 | "a huge armored war boar with big tusks and a spiked saddle" | Looked right from the first build, but the shared bite pushed it into the floor. Passed on build 6. | 6 | 366 s | $1.27 |
+| "a tall white horse with a long red mane and a blue blanket", body left to Claude | Claude chose four legs. All checks passed on both builds. The coat is cream rather than white, and it stands a little crouched. | 2 | 211 s | $0.74 |
+| "a small fat orange cat" | Passed on the first build. Stopped there on purpose, to try keeping a build. | 1 | 94 s | $0.32 |
 
 ## Found and fixed
 

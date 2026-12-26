@@ -5,7 +5,10 @@ export class ClaudeError extends Error {
   problem: ClaudeProblem;
   constructor(problem: ClaudeProblem, message: string) { super(message); this.problem = problem; }
 }
-export type ClaudeOptions = { cwd: string; prompt: string; sessionId?: string; signal?: AbortSignal; onText?: (text: string) => void; quietMs?: number };
+export type ClaudeOptions = { cwd: string; prompt: string; sessionId?: string; signal?: AbortSignal; onText?: (text: string) => void; quietMs?: number;
+  /** Called before a turn is started again, to put half-made edits back. */
+  onRestart?: () => void;
+};
 /** costUsd covers the whole conversation so far, including the turns before a resume. */
 export type ClaudeAnswer = { sessionId: string; text: string; costUsd: number };
 
@@ -18,7 +21,11 @@ const QUIET_MS = 4 * 60_000;             // it reports every few seconds, also w
 
 /** One turn of Claude Code. It can only read and write files inside cwd. A turn whose connection dies is started again once. */
 export async function runClaude(o: ClaudeOptions): Promise<ClaudeAnswer> {
-  const answer = await turn(o) ?? await turn(o);
+  let answer = await turn(o);
+  if (!answer) {
+    o.onRestart?.();
+    answer = await turn({ ...o, prompt: `The connection was lost while you worked on the message below. The files that existed before it are back as they were, and files you had newly written are still there. Read them again, then do what the message asks, from the start.\n\n${o.prompt}` });
+  }
   if (!answer) throw new ClaudeError("failed", "Claude Code stopped answering. Check your internet connection, then try again.");
   return answer;
 }

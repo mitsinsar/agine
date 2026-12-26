@@ -79,19 +79,23 @@ function Elapsed({ since }: { since?: number }) {
 /** What a job is doing, and the buttons that make sense right now. */
 export function JobStatus({ job, held }: { job: Job; held?: string }) {
   const { busy, error, run } = useAction(), go = (body = {}) => run(() => send("POST", `/api/jobs/${job.id}/continue`, body));
+  const [asking, setAsking] = useState(false), end = () => send("DELETE", `/api/jobs/${job.id}`), word = job.status === "running" || job.status === "queued" ? "Cancel" : "Remove";
   const running = job.status === "running", last = job.rounds.at(-1);
   return (
     <div className="job">
       <p className="step" aria-live="polite">{running && <span className="spinner" aria-hidden />}{running ? job.step ?? "Starting" : WORDS[job.status]}{running && <Elapsed since={job.stepSince} />}</p>
       {job.message && <p>{job.message}</p>}
       {job.status === "queued" && held && <p className="hint">Another job is paused. Continue or cancel that one first.</p>}
-      {running && last && <p className="hint">{job.rounds.length} of at most 6 builds. {last.error ? "The last one did not build." : last.failed.length ? `Last build: ${last.failed.length} ${last.failed.length === 1 ? "problem" : "problems"} to fix.` : "The last build passed every check."}</p>}
+      {running && last && <p className="hint">{job.rounds.length} of at most {job.maxBuilds ?? 6} builds. {last.error ? "The last one did not build." : last.failed.length ? `Last build: ${last.failed.length} ${last.failed.length === 1 ? "problem" : "problems"} to fix.` : "The last build passed every check."}</p>}
       {error && <p className="problem" role="alert">{error}</p>}
       <div className="row">
         {["paused", "interrupted", "failed"].includes(job.status) && <button className="main" disabled={busy} onClick={() => go()}>{job.status === "failed" ? "Try again" : "Continue"}</button>}
         {job.status === "needs_body" && (job.bodies ?? ["humanoid"]).map((body) => <button key={body} disabled={busy} onClick={() => go({ body })}>Make it {say(BODIES, body).toLowerCase()}</button>)}
-        <button disabled={busy} onClick={() => run(() => send("DELETE", `/api/jobs/${job.id}`))}>{running || job.status === "queued" ? "Cancel" : "Remove"}</button>
+        {["paused", "interrupted", "failed"].includes(job.status) && job.bestRound && <button disabled={busy} onClick={() => run(() => send("POST", `/api/jobs/${job.id}/keep`))}>Keep the latest build</button>}
+        <button disabled={busy} onClick={() => job.bestRound ? setAsking(true) : run(end)}>{word}</button>
       </div>
+      {asking && <Confirm title={word === "Cancel" ? "Cancel this job?" : "Remove this job?"} action={word === "Cancel" ? "Cancel the job" : "Remove it"} onClose={() => setAsking(false)} onDo={end}>
+        <p>What it has built so far is not kept.</p></Confirm>}
     </div>
   );
 }

@@ -90,7 +90,7 @@ main { padding: 24px; max-width: 1400px; margin: 0 auto; }
 .title { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
 .tags { color: var(--soft); }
 .swatches { display: flex; flex-wrap: wrap; gap: 6px; }
-.swatches li { width: 32px; height: 32px; border-radius: 4px; border: 1px solid var(--line); }
+.swatches li { position: relative; width: 32px; height: 32px; border-radius: 4px; border: 1px solid var(--line); }
 .rules { padding-left: 18px; list-style: disc; }
 .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 24px; }
 .versions { display: flex; flex-wrap: wrap; gap: 6px; }

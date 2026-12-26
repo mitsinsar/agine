@@ -110,12 +110,12 @@ function Finished({ state, preset, job }: { state: State; preset: Preset; job?: 
         {v.problems.length > 0 && <div className="problems"><strong>Problems that are left</strong><ul>{v.problems.map((p) => <li key={p}>{p}</li>)}</ul></div>}
         <section>
           <h2>Style</h2>
-          <ul className="swatches" aria-label="Colors">{Object.entries(v.palette).map(([name, hex]) => <li key={name} title={name.replaceAll("_", " ")} style={{ background: `#${hex}` }} />)}</ul>
+          <ul className="swatches" aria-label="Colors">{Object.entries(v.palette).map(([name, hex]) => <li key={name} title={name.replaceAll("_", " ")} style={{ background: `#${hex}` }}><span className="hidden">{name.replaceAll("_", " ")}</span></li>)}</ul>
           <ul className="rules">{v.rules.map((r) => <li key={r}>{r}</li>)}</ul>
         </section>
         <section>
           <h2>Change</h2>
-          {job ? <><p>{job.request || "From images"}</p><JobStatus job={job} held={state.held} /></> : <Change path={path} />}
+          {job ? <><p>{job.request || "From images"}</p><JobStatus job={job} held={state.held} /></> : <Change path={path} from={which} replaces={!!preset.draft} />}
         </section>
         <details>
           <summary>Details</summary>
@@ -133,14 +133,14 @@ function Finished({ state, preset, job }: { state: State; preset: Preset; job?: 
   );
 }
 
-function Change({ path }: { path: string }) {
+function Change({ path, from, replaces }: { path: string; from: "draft" | "approved"; replaces: boolean }) {
   const [request, setRequest] = useState(""), [images, setImages] = useState<string[]>([]), { busy, error, run } = useAction(), requestId = useRef(crypto.randomUUID());
   return (
-    <form onSubmit={(e) => { e.preventDefault(); void run(() => send("POST", `${path}/change`, { request, images: plainImages(images), requestId: requestId.current })); }}>
+    <form onSubmit={(e) => { e.preventDefault(); void run(() => send("POST", `${path}/change`, { request, from, images: plainImages(images), requestId: requestId.current })); }}>
       <label className="field"><span className="hidden">What to change</span><textarea rows={2} value={request} placeholder="Smaller heads, colder colors" onChange={(e) => setRequest(e.target.value)} /></label>
       <Images images={images} onChange={setImages} />
       {error && <p className="problem" role="alert">{error}</p>}
-      <div className="row"><button disabled={busy || (!request.trim() && !images.length)}>Ask for this change</button><span className="hint">Makes a draft for you to approve.</span></div>
+      <div className="row"><button disabled={busy || (!request.trim() && !images.length)}>Ask for this change</button><span className="hint">{replaces ? "Makes a new draft. The draft you have now moves to the Trash." : "Makes a draft for you to approve."}</span></div>
     </form>
   );
 }

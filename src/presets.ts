@@ -28,7 +28,7 @@ export class Presets {
 
   /** Puts the built-in preset in place the first time. */
   seed() {
-    if (existsSync(join(this.root, "xyz"))) return;
+    if (existsSync(join(this.root, "xyz/1/preset.json"))) return;
     this.place(join(this.root, "xyz", "1"), (to) => {
       cpSync(join(ROOT, "presets/xyz"), to, { recursive: true, filter: plain });
       copyKit(to);
@@ -67,17 +67,18 @@ export class Presets {
     return at;
   }
 
-  /** What a change starts from: the draft if there is one, else the approved version. */
-  current(slug: string) {
-    const dir = this.has(slug) && existsSync(join(this.root, slug, "draft")) ? this.dir(slug, "draft") : this.dir(slug, this.latest(slug).version);
+  /** What a change starts from: the version asked for, or the draft if there is one, else the approved version. */
+  current(slug: string, from?: "draft" | "approved") {
+    const dir = from !== "approved" && this.has(slug) && existsSync(join(this.root, slug, "draft")) ? this.dir(slug, "draft") : this.dir(slug, this.latest(slug).version);
     return { dir, name: (JSON.parse(readFileSync(join(dir, "preset.json"), "utf8")) as PresetFile).name, about: about(dir), next: (this.versions(slug).at(-1) ?? 0) + 1 };
   }
 
-  /** Puts the result of a job in place as the draft. */
+  /** Puts the result of a job in place as the draft. An earlier draft goes to the Trash. */
   addDraft(job: JobState) {
     if (!job.bestRound) return;
     const work = join(this.home, "jobs", job.workJob), from = join(work, "rounds", String(job.bestRound)), last = job.rounds.find((r) => r.n === job.bestRound)!;
-    this.place(join(this.root, job.preset, "draft"), (to) => {
+    const draft = join(this.root, job.preset, "draft"), old = join(this.root, job.preset, `replaced-draft-${Date.now()}`);
+    this.place(draft, (to) => {
       cpSync(join(from, "preset"), to, { recursive: true });
       for (const sample of ["slim", "stocky"]) {
         mkdirSync(join(to, "samples", sample), { recursive: true });
@@ -89,7 +90,9 @@ export class Presets {
         created: new Date().toISOString(), workJob: job.workJob, ...(job.sessionId ? { sessionId: job.sessionId } : {}), sessionCost: job.sessionCost,
       };
       writeFileSync(join(to, "about.json"), JSON.stringify(a, null, 1));
+      if (existsSync(draft)) renameSync(draft, old);
     });
+    if (existsSync(old)) void this.trash(old).catch(() => { /* it stays beside the presets, nothing is lost */ });
   }
 
   approve(slug: string) {

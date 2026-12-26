@@ -35,7 +35,9 @@ export function useAppState() {
     events.onopen = events.onmessage = () => void refresh();
     events.onerror = () => setLost(true);
     refreshNow = refresh;
-    return () => { open = false; events.close(); };
+    const back = () => void refresh();                 // for example after signing in to Claude in a terminal
+    addEventListener("focus", back);
+    return () => { open = false; events.close(); removeEventListener("focus", back); };
   }, []);
   return { state, lost };
 }
