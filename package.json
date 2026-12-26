@@ -1,5 +1,9 @@
 {
   "name": "agine",
+  "description": "Makes low-poly game models from a description, with Claude Code and Blender",
+  "license": "MIT",
+  "homepage": "https://agine.torvy.app",
+  "repository": "github:mitsinsar/agine",
   "private": true,
   "type": "module",
   "engines": {

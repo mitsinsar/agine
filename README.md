@@ -1,35 +1,102 @@
-# Agine
+<p align="center">
+  <a href="https://agine.torvy.app"><img src="docs/pictures/hero.webp" width="1000" alt="The sentence “An elderly guard captain with sword and shield” comes apart into triangles, and they build the captain, who walks and swings his sword."></a>
+</p>
 
-Makes low-poly characters, weapons, items, buildings, nature, vehicles and props for games from a description or pictures, with Claude Code and Blender, on your own Mac. Characters can walk, run and attack, wheels turn and doors open. Everything exports to Unity, Godot, Unreal or plain GLB.
+<h1 align="center">Agine</h1>
 
-- **Triangles:** choose the number with a slider, and see a demo model with about that many before you create anything.
-- **Options:** height, build, age, colors, attack and movement for a model; head size, shapes, exact colors and movement for a preset. Leave any of them to Claude.
-- **Weapons, shields and items:** made on their own, each with a grip. A character from the same preset can try them on and hold them.
-- **Buildings, nature, vehicles and props:** at real size, standing on the floor. Wheels, doors, lids, propellers and treetops are parts of their own that turn about the right place, with a clip for each.
-- **Colors:** paint a finished model in other colors, body, weapon and shield apart, and see it at once. Saving makes a new version without Claude.
-- **Library:** search and filter everything you made, play its animations, ask for changes, keep every version.
-- **Presets:** describe a game's style once, approve its two sample characters, and every new character follows it. XYZ is built in.
-- **Agents:** Claude Code or Claude Desktop can find, make, change, paint and export models while it builds your game, through an MCP server.
-- **Bodies:** human-shaped, with separate weapons and shields, or four-legged.
+<p align="center">
+  <strong>Describe a game character. Get a low-poly 3D model that walks, runs and attacks.</strong><br>
+  Made with Claude Code and Blender, on your own Mac.
+</p>
 
-## Start
+<p align="center">
+  <a href="https://agine.torvy.app"><strong>Try the demo</strong></a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#use-it-from-an-agent">Use it from an agent</a>
+</p>
 
-You need macOS, Node 22 or newer, Blender 5.2 and [Claude Code](https://code.claude.com), signed in.
+## Each of these was one sentence
+
+<table>
+  <tr>
+    <td align="center" width="20%"><img src="site/pictures/captain.webp" alt="Old Guard Captain"></td>
+    <td align="center" width="20%"><img src="site/pictures/innkeeper.webp" alt="Innkeeper"></td>
+    <td align="center" width="20%"><img src="site/pictures/goblin.webp" alt="Goblin Scout"></td>
+    <td align="center" width="20%"><img src="site/pictures/squire.webp" alt="Young Squire"></td>
+    <td align="center" width="20%"><img src="site/pictures/monk.webp" alt="Wandering Monk"></td>
+  </tr>
+  <tr>
+    <td align="center" valign="top"><sub>“An elderly guard captain with sword and shield”</sub></td>
+    <td align="center" valign="top"><sub>“A very wide, round innkeeper with a wooden club”</sub></td>
+    <td align="center" valign="top"><sub>“A goblin scout with a short bow”</sub></td>
+    <td align="center" valign="top"><sub>“A skinny young squire with a two-handed sword that is far too big”</sub></td>
+    <td align="center" valign="top"><sub>“A barefoot monk who fights with bare fists”</sub></td>
+  </tr>
+</table>
+
+Nobody touched them up. Turn them, play their moves and paint them on [agine.torvy.app](https://agine.torvy.app).
+
+## What it does
+
+- **Characters and animals** come with a skeleton and clips: idle, walk, run and attack.
+- **Weapons, shields and items** are made on their own, with a grip. Characters in the same style can try them on and hold them.
+- **Buildings, nature, vehicles and props** stand at real size. Wheels, doors, lids and treetops are separate parts that move.
+- **One style for a whole game.** Describe your game's look once as a preset. Every new model follows it.
+- **You choose the triangles**, from 500 to 20,000 for a character, and see a demo figure with that many before you create anything.
+- **Changes in plain words.** “Longer beard, smaller hammer” makes a new version, and the old one stays.
+- **New colors at once**, for body, weapon and shield apart, without using Claude.
+- **Exports** for Unity, Unreal and Godot, and plain GLB for everything else.
+
+<p align="center"><img src="docs/pictures/new.webp" width="900" alt="The New model page: nine kinds of models, a description, and a slider that shows a knight with 5,000 triangles"></p>
+
+<p align="center"><img src="docs/pictures/model.webp" width="900" alt="A finished model with its clips, a field to ask for changes, and its colors"></p>
+
+## Quick start
+
+You need macOS, [Node](https://nodejs.org) 22 or newer, [Blender](https://www.blender.org) 5.2 and [Claude Code](https://code.claude.com), signed in.
 
 ```bash
+git clone https://github.com/mitsinsar/agine
+cd agine
 npm install
 npm start
 ```
 
-The page opens at http://127.0.0.1:5275. A character usually takes 2 to 10 minutes and counts against your Claude usage. A preset takes longer.
+The app opens at http://127.0.0.1:5275. A character usually takes 2 to 10 minutes and counts against your Claude usage. A preset takes longer.
 
-Everything you make is in `~/Agine`. Deleted models go to the Trash.
+Everything you make is in `~/Agine` on your Mac. Deleted models go to the Trash.
 
-## Use it from an agent (MCP)
+## How it works
 
-An agent that builds your game can use Agine by itself: look through the library and see the pictures, make models in a preset's style, ask for changes, paint them, put gear in hands, and export them. For example: "Find a guard for the village, give him a green tunic and put him into my Godot project."
+```mermaid
+flowchart LR
+  A["Your words<br>and pictures"] --> B["Claude writes a<br>Blender program"]
+  B --> C["Blender builds it<br>in a sandbox"]
+  C --> D["Agine checks<br>the result"]
+  D -- "something is wrong" --> B
+  D -- "all good" --> E["Library<br>and export"]
+```
 
-Agine must be running (`npm start`). The MCP server only talks to it, so there is one queue however many agents are connected, and you see everything on the page. Put the full path of your Agine folder in place of `/path/to/Agine`.
+1. **Claude writes.** Every model is a short Python program, made with a shared kit for shapes, skeletons and moves.
+2. **Blender builds.** The program runs without network access and can only write in its own job folder.
+3. **Agine checks.** It counts triangles and looks for weapons that go through the body, floating feet, loose parts and colors outside the style.
+4. **Claude improves.** It gets the report and pictures from several sides, for up to 6 builds in all.
+
+Real runs, with times, costs and what still looked wrong: [first characters](docs/stage-1-results.md), [presets](docs/stage-3-results.md), [animals](docs/stage-4-results.md), [weapons and items](docs/items-results.md).
+
+## Use it from an agent
+
+An agent that builds your game can use Agine by itself through an MCP server. For example: “Find a guard for the village, give him a green tunic and put him into my Godot project.”
+
+Agine must be running (`npm start`), and you see everything the agent does on the page.
+
+<details>
+<summary><strong>Set it up for Claude Code or Claude Desktop</strong></summary>
+
+<br>
+
+Put the full path of your Agine folder in place of `/path/to/Agine`.
 
 **Claude Code**, for all your projects:
 
@@ -57,6 +124,18 @@ If Claude Desktop does not find `node`, put the answer of `which node` in its pl
 - Reference pictures may only come from the project folder Claude Code works in. For other folders, or for Claude Desktop, name them in `AGINE_IMAGES`, separated by `:`.
 - With another port, set `AGINE_PORT` for the MCP server too: `claude mcp add --scope user --env AGINE_PORT=5276 --transport stdio agine -- node /path/to/Agine/bin/mcp.mjs`. In Claude Desktop, add `"env": { "AGINE_PORT": "5276" }`.
 
+</details>
+
+## Which engines were tried
+
+| Engine | State |
+|---|---|
+| Godot 4.7 | Tried with characters, animals and moving parts. Works. |
+| three.js and other GLB viewers | Works in the app's own viewer. |
+| Unity, Unreal | **Not tried in the editors yet.** Godot reads the same FBX files correctly. |
+
+The details, and how to repeat the tests, are in [docs/engine-tests.md](docs/engine-tests.md). If you try Unity or Unreal, please [open an issue](https://github.com/mitsinsar/agine/issues) and say how it went.
+
 ## Settings
 
 Set these before `npm start` if you need them:
@@ -68,24 +147,23 @@ Set these before `npm start` if you need them:
 | `AGINE_MODEL` | the Claude model | `opus` |
 | `AGINE_BLENDER`, `AGINE_CLAUDE` | where the programs are | found by themselves |
 
-## Website
-
-`site/` is the page that presents Agine, with five finished models to try. It is only files: it needs no server and works below any address.
+## Work on the code
 
 ```bash
-npm run site            # makes site/dist
-npm run site:preview    # and shows it at http://127.0.0.1:5293
-npm run site:pictures   # takes the still pictures again, needs Google Chrome
-```
-
-The addresses of the code and of the page are in `site/config.ts`. While they are empty, the page has no link to the code.
-
-## Tests
-
-```bash
-npm test
-npm run test:blender
+npm test                # the app
+npm run test:blender    # the Blender kit, needs Blender
 npm run typecheck
+npm run site:preview    # the website, at http://127.0.0.1:5293
 ```
 
-Which engines the exports were tried in: [docs/engine-tests.md](docs/engine-tests.md).
+| Folder | What is in it |
+|---|---|
+| `src/` | the server, the job loop, the library, exports and the MCP server |
+| `web/` | the page, with React and three.js |
+| `blender/` | the kit that models are made with, the checks and the exports |
+| `presets/xyz/` | the built-in style, with its guides and examples |
+| `site/` | [agine.torvy.app](https://agine.torvy.app): only files, no server needed |
+
+## License
+
+[MIT](LICENSE)
