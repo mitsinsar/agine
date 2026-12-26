@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [app 1/4, app 2/4, app 3/4, app 4/4, kit]
+        part: [app 1/6, app 2/6, app 3/6, app 4/6, app 5/6, app 6/6, kit]
     name: ${{ matrix.part }}
     env:
       BLENDER: blender-5.2.6-windows-x64

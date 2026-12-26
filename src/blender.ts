@@ -83,7 +83,7 @@ function sandbox(step: string, file: string, out: string, preset: string, kit: s
 /** Runs one script in Blender, inside the sandbox. The step "build" is the strictest, for generated code. */
 export async function blender(step: string, args: string[], out: string, preset: string, kit: string, o: Pick<BuildOptions, "signal" | "timeoutMs">): Promise<BuildError | undefined> {
   let line: string | undefined;
-  const temp = join(out, ".tmp"), timeoutMs = o.timeoutMs ?? 120_000;
+  const temp = join(out, ".tmp"), timeoutMs = o.timeoutMs ?? (process.env.GALLIUM_DRIVER ? 600_000 : 120_000);        // without a graphics card, drawing takes long
   mkdirSync(temp, { recursive: true });
   const file = realpathSync(program());
   const [start, first] = sandbox(step, file, out, preset, kit), env = { ...plainEnv(), ...(WINDOWS ? { TEMP: temp, TMP: temp, BLENDER_USER_RESOURCES: temp } : { TMPDIR: temp }) };

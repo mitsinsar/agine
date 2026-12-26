@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { ROOT } from "../src/paths.ts";
 import { applyFixed, buildPreset, joinGuide, presetSources, readStyle } from "../src/preset-build.ts";
+import { drawing } from "./helpers.ts";
 
 const xyz = join(ROOT, "presets/xyz");
 let dir: string;
@@ -58,12 +59,12 @@ test("the built-in preset builds: complete, and both samples pass", async () => 
   if (r.ok) expect(r.report.checks.filter((c) => !c.ok && !c.warn_only)).toEqual([]);
   for (const f of ["preset/preset.json", "preset/GUIDE.md", "preset/STYLE.md", "preset/parts.py", "preset/example.py", "preset/stocky.py", "preset/kit/build.py", "preset/QUADRUPED.md", "preset/animal.py", "slim/character.glb", "stocky/thumb.png"]) expect(existsSync(join(dir, "out", f))).toBe(true);
   expect(JSON.parse(readFileSync(join(dir, "out/preset/preset.json"), "utf8"))).toMatchObject({ name: "Test", version: 1, triangle_budget: 5000, bodies: ["humanoid", "quadruped"] });
-}, 60_000);
+}, drawing(60_000));
 
 test("a sample's mistake names its file and line", async () => {
   const r = await buildPreset(work({ "stocky.py": "import parts\nMETA = nothing\n" }));
   expect(r).toMatchObject({ ok: false, error: { message: expect.stringMatching(/stocky\.py, line 2.*nothing/) } });
-}, 60_000);
+}, drawing(60_000));
 
 test("a missing file and a bad style come back as something to fix", async () => {
   const o = work({ "style.json": "{" });

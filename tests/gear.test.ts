@@ -10,7 +10,7 @@ import { Library } from "../src/library.ts";
 import { ROOT } from "../src/paths.ts";
 import { Presets } from "../src/presets.ts";
 import { Queue } from "../src/queue.ts";
-import { fillRound, finishedJob, report, xyz } from "./helpers.ts";
+import { drawing, fillRound, finishedJob, report, xyz } from "./helpers.ts";
 
 const knight = readFileSync(join(xyz, "example.py"), "utf8"), sword = readFileSync(join(ROOT, "presets/base/item.py"), "utf8");
 const roundShield = `from agine.mesh import R, T
@@ -120,7 +120,7 @@ test("the real build: a real sword and shield in the hands of a real character",
   expect(r.report.checks.filter((c) => !c.ok && !c.warn_only)).toEqual([]);
   writeFileSync(join(dir, "character.py"), withGear(knight, { weapon: null, shield: null }));
   expect(await buildAndInspect({ jobDir: dir, outDir: join(home, "out2"), presetDir: xyz })).toMatchObject({ ok: true, report: { meta: { gear: [], weapon_type: "unarmed" } } });
-}, 90_000);
+}, drawing(90_000));
 
 test("the character keeps the movement that was chosen for it", async () => {
   const who = model("slow knight", knight, { name: "Knight" }, { options: { weapon: "one_handed", motion: { stride: .7 } } }), t = things();

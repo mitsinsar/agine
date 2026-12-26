@@ -13,6 +13,9 @@ export const report = (more = {}): Report => ({
 });
 export const FILES = ["character.py", "character.blend", "character.glb", "thumb.png", "still.png", "motion.png"];
 
+/** A time limit for tests that draw. Without a graphics card that takes much longer. */
+export const drawing = (ms: number) => process.env.GALLIUM_DRIVER ? ms * 5 : ms;
+
 /** The processes that still have this folder in their command line. */
 export function leftovers(dir: string) {
   if (WINDOWS) return execFileSync("powershell", ["-NoProfile", "-Command", "Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine.Contains($env:LEFT_IN) } | ForEach-Object { $_.Name }"], { encoding: "utf8", env: { ...process.env, LEFT_IN: dir } }).trim();

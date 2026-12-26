@@ -1,7 +1,7 @@
 // Agine's small helper for Windows. Agine compiles it on the user's computer with the compiler that comes with Windows,
 // which only knows C# 5. See src/windows/helper.ts.
 //
-//   run --parent <pid> --read <folder>... --write <folder> -- <program> <arguments>...
+//   run [--container <name>] --parent <pid> --read <folder>... --write <folder> -- <program> <arguments>...
 //       Runs one program in an AppContainer: no network, no other programs, and of the user's files only those folders.
 //       It ends with this helper, and with the program that started the helper.
 //   trash <path>
@@ -21,7 +21,6 @@ namespace Agine
 {
     public static class Sandbox
     {
-        const string Container = "Agine.Blender";
         const string AllPackages = "S-1-15-2-1";
 
         public static int Main(string[] args)
@@ -43,11 +42,13 @@ namespace Agine
         {
             List<string> read = new List<string>(), write = new List<string>();
             int at = 1, parentId = 0;
+            string container = "Agine.Blender";                                             // the tests use others
             for (; at < args.Length && args[at] != "--"; at += 2)
             {
                 if (at + 1 >= args.Length) throw new ArgumentException("a value is missing");
                 if (args[at] == "--read") read.Add(args[at + 1]);
                 else if (args[at] == "--write") write.Add(args[at + 1]);
+                else if (args[at] == "--container") container = args[at + 1];
                 else if (args[at] == "--parent") parentId = int.Parse(args[at + 1]);
                 else throw new ArgumentException("unknown option " + args[at]);
             }
@@ -55,8 +56,19 @@ namespace Agine
             string[] command = new string[args.Length - at - 1];
             Array.Copy(args, at + 1, command, 0, command.Length);
 
-            string package = Package(), run = NewCapability();
-            foreach (string folder in read) if (!Readable(folder, package)) Allow(folder, package, FileSystemRights.ReadAndExecute);
+            string package, run = NewCapability();
+            // One helper at a time: Windows says that a container exists before it is finished, and rights set at the same time overwrite each other.
+            using (Mutex turn = new Mutex(false, "Local\\Agine.Blender.setup"))
+            {
+                try { if (!turn.WaitOne(30000)) throw new TimeoutException("another Agine is still setting it up"); }
+                catch (AbandonedMutexException) { }                                         // that helper was stopped, and now it is our turn
+                try
+                {
+                    package = Package(container);
+                    foreach (string folder in read) if (!Readable(folder, package)) Allow(folder, package, FileSystemRights.ReadAndExecute);
+                }
+                finally { turn.ReleaseMutex(); }
+            }
             // Only this one run has the capability, so one job cannot get at the folder of another.
             foreach (string folder in write)
             {
@@ -67,17 +79,11 @@ namespace Agine
         }
 
         /// <summary>The container's SID. Windows keeps the container, so it is only made once.</summary>
-        static string Package()
+        static string Package(string container)
         {
-            IntPtr sid = IntPtr.Zero;
-            int hr = 0;
-            for (int i = 0; i < 20; i++)
-            {
-                hr = CreateAppContainerProfile(Container, "Agine", "Runs Blender for Agine", IntPtr.Zero, 0, out sid);
-                if (hr == unchecked((int)0x800700B7)) hr = DeriveAppContainerSidFromAppContainerName(Container, out sid);      // it is there already
-                if (hr == 0) break;
-                Thread.Sleep(100);                                                          // another helper is making it at this moment
-            }
+            IntPtr sid;
+            int hr = CreateAppContainerProfile(container, "Agine", "Runs Blender for Agine", IntPtr.Zero, 0, out sid);
+            if (hr == unchecked((int)0x800700B7)) hr = DeriveAppContainerSidFromAppContainerName(container, out sid);      // it is there already
             if (hr != 0) Marshal.ThrowExceptionForHR(hr);
             try { return new SecurityIdentifier(sid).Value; } finally { FreeSid(sid); }
         }

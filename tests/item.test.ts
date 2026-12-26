@@ -9,7 +9,7 @@ import { Library } from "../src/library.ts";
 import { ROOT } from "../src/paths.ts";
 import { Presets } from "../src/presets.ts";
 import { Queue } from "../src/queue.ts";
-import { fillRound, report, xyz } from "./helpers.ts";
+import { drawing, fillRound, report, xyz } from "./helpers.ts";
 
 const { speeds: _, ...still } = report(), sword = { ...still, triangles: 500, height: .8, meta: { ...still.meta, name: "Sword", weapon_type: "one_handed", body: "weapon", held: true } };
 let home: string, prompts: string[], builds: BuildOptions[], next: () => string;
@@ -77,4 +77,4 @@ test("the real build of the example, inside the sandbox", async () => {
   expect(r.ok && r.report.meta).toMatchObject({ body: "weapon", held: true });
   writeFileSync(join(jobDir, "item.py"), "x = 1\nitem = (\n");
   expect(await buildAndInspect({ jobDir, outDir: join(home, "out2"), presetDir: xyz, item: true })).toMatchObject({ ok: false, error: { type: "SyntaxError", line: 2 } });
-}, 60_000);
+}, drawing(60_000));

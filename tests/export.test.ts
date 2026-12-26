@@ -5,6 +5,7 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import { buildAndInspect } from "../src/blender.ts";
 import { exportVersion, fileName } from "../src/export.ts";
 import { Presets } from "../src/presets.ts";
+import { drawing } from "./helpers.ts";
 
 let home: string, version: string;
 beforeAll(async () => {
@@ -16,7 +17,7 @@ beforeAll(async () => {
   version = join(home, "v1");
   const built = await buildAndInspect({ jobDir: home, outDir: version, presetDir });      // with the preset's own kit
   expect(built.ok && built.report.ok).toBe(true);
-}, 60_000);
+}, drawing(60_000));
 afterAll(() => rmSync(home, { recursive: true, force: true }));
 
 test("an export is a folder and a zip, and leaves the model as it was", async () => {

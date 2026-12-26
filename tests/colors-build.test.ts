@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { expect, test } from "vitest";
 import { buildAndInspect, type BuildOptions } from "../src/blender.ts";
 import { usedColors } from "../src/colors.ts";
-import { xyz } from "./helpers.ts";
+import { drawing, xyz } from "./helpers.ts";
 
 const palette: Record<string, string> = JSON.parse(readFileSync(join(xyz, "preset.json"), "utf8")).palette;
 
@@ -18,4 +18,4 @@ test("the real thing: build, paint, read the colors back, paint again", async ()
   expect(await ok({ jobDir: one, outDir: two, presetDir: xyz, finished: true, colors: { body: { skin: "00FF00" }, weapon: { steel: "FF0000" } } })).toEqual(plain);
   expect(readFileSync(join(two, "thumb.png")).equals(readFileSync(join(one, "thumb.png")))).toBe(false);
   rmSync(home, { recursive: true, force: true });
-}, 90_000);
+}, drawing(90_000));

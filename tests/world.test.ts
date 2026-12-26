@@ -11,7 +11,7 @@ import { fromSlider, isItemKind, kindOf, LIMITS, OPTIONS_FOR, rangeOf, readOptio
 import { ROOT } from "../src/paths.ts";
 import { Presets } from "../src/presets.ts";
 import { Queue } from "../src/queue.ts";
-import { fillRound, report, xyz } from "./helpers.ts";
+import { drawing, fillRound, report, xyz } from "./helpers.ts";
 
 const { speeds: _, ...still } = report();
 const cart: Report = { ...still, triangles: 900, height: 1.6, size: [1.6, 2.5, 1.6], drive: 3.1, meta: { ...still.meta, name: "Cart", weapon_type: "none", body: "vehicle", held: false, wheels: 2, moving: [{ name: "wheel_left", move: "roll" }, { name: "wheel_right", move: "roll" }], clips: { drive: 60 } } };
@@ -81,10 +81,10 @@ test("a cart reaches the library with its size and parts, a change forgets the w
   expect(() => (queue as unknown as { take(w: unknown, s: string, id: string): unknown }).take({ preset: "xyz" }, "weapon", job.id)).toThrow(/cannot be held/);
 });
 
-test("a car is built in the sandbox, and its doors and wheels are painted with it", { timeout: 120_000 }, async () => {
+test("a car is built in the sandbox, and its doors and wheels are painted with it", { timeout: drawing(120_000) }, async () => {
   copyFileSync(join(ROOT, "presets/base/world/vehicle.py"), join(home, "item.py"));
   const r = await buildAndInspect({ jobDir: home, outDir: join(home, "out"), presetDir: xyz, item: true, colors: { item: { cloth_red: "3A7A5A" } } });
-  expect(r).toMatchObject({ ok: true, report: { meta: { body: "vehicle", wheels: 4, held: false }, drive: expect.closeTo(2.24, 1), size: [expect.any(Number), expect.any(Number), expect.any(Number)] } });
+  expect(r, r.ok ? "" : r.error.message).toMatchObject({ ok: true, report: { meta: { body: "vehicle", wheels: 4, held: false }, drive: expect.closeTo(2.24, 1), size: [expect.any(Number), expect.any(Number), expect.any(Number)] } });
   const palette = JSON.parse(readFileSync(join(xyz, "preset.json"), "utf8")).palette;
   const [used, ...rest] = usedColors(readFileSync(join(home, "out/character.glb")), palette);
   expect(rest).toEqual([]); expect(used!.part).toBe("item");

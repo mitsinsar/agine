@@ -2,7 +2,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { createServer, type AddressInfo } from "node:net";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { BLENDER, blender, buildAndInspect } from "../src/blender.ts";
 import { move } from "../src/files.ts";
@@ -11,7 +11,7 @@ import { KIT, ROOT, WINDOWS } from "../src/paths.ts";
 import { runProcess } from "../src/process.ts";
 import { moveToTrash } from "../src/system.ts";
 import { helper, sandboxArgs } from "../src/windows/helper.ts";
-import { leftovers, xyz } from "./helpers.ts";
+import { drawing, leftovers, xyz } from "./helpers.ts";
 
 let dir: string;
 beforeEach(() => { dir = realpathSync(mkdtempSync(join(tmpdir(), "agine-"))); });
@@ -77,7 +77,18 @@ test.runIf(WINDOWS)("generated code cannot get out of the sandbox, and each atte
     expect(Object.keys(shut).length).toBe(15);
     expect(Object.entries(shut).filter(([, r]) => r === "worked"), JSON.stringify(shut)).toEqual([]);
   } finally { server.close(); }
-}, 120_000);
+}, drawing(120_000));
+
+test.runIf(WINDOWS)("several sandboxes can start at the same moment, also the very first time", async () => {
+  const name = `Agine.Test.${process.pid}.${Date.now()}`, program = process.env.AGINE_BLENDER ?? BLENDER, kit = folder("kit");
+  const runs = await Promise.all([1, 2, 3, 4].map((n) => {
+    const out = folder(`out${n}`), [run, ...rest] = sandboxArgs([dirname(program), kit], out, [program, "-b", "--version"]);
+    return runProcess(helper(), [run!, "--container", name, ...rest], { cwd: out, timeoutMs: 40_000 });
+  }));
+  const clean = `Add-Type -Name U -Namespace A -MemberDefinition '[DllImport("userenv.dll", CharSet = CharSet.Unicode)] public static extern int DeleteAppContainerProfile(string n);'; exit [A.U]::DeleteAppContainerProfile('${name}')`;
+  execFileSync("powershell", ["-NoProfile", "-EncodedCommand", Buffer.from(clean, "utf16le").toString("base64")], { stdio: "pipe" });
+  expect(runs.map((r) => [r.code, r.stderr])).toEqual([1, 2, 3, 4].map(() => [0, ""]));
+});
 
 test.runIf(WINDOWS)("a link in the job folder stops the next step before it gets any rights", async () => {
   const out = folder("out"), target = folder("private");
