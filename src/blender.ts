@@ -91,7 +91,7 @@ export async function blender(step: string, args: string[], out: string, preset:
     if (r.timedOut) return { type: "Timeout", message: `not finished after ${timeoutMs / 1000} seconds. Look for an endless loop or far too many shapes` };
     const said = line && parse(line.slice(MARK.length));
     if (said) return said;
-    if (r.code !== 0) return { type: "Crash", message: `Blender stopped with code ${r.code}. ${r.stderr.trim().split("\n").slice(-3).join(" ")}`.trim() };
+    if (r.code !== 0) return { type: "Crash", message: `Blender stopped with code ${r.code}. ${(r.stderr.trim() || r.stdout.trim()).split("\n").slice(-3).join(" ")}`.trim() };
   } finally {
     remove(temp);
   }

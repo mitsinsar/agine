@@ -15,6 +15,7 @@ using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
+using System.Threading;
 
 namespace Agine
 {
@@ -68,9 +69,15 @@ namespace Agine
         /// <summary>The container's SID. Windows keeps the container, so it is only made once.</summary>
         static string Package()
         {
-            IntPtr sid;
-            int hr = CreateAppContainerProfile(Container, "Agine", "Runs Blender for Agine", IntPtr.Zero, 0, out sid);
-            if (hr == unchecked((int)0x800700B7)) hr = DeriveAppContainerSidFromAppContainerName(Container, out sid);      // it is there already
+            IntPtr sid = IntPtr.Zero;
+            int hr = 0;
+            for (int i = 0; i < 20; i++)
+            {
+                hr = CreateAppContainerProfile(Container, "Agine", "Runs Blender for Agine", IntPtr.Zero, 0, out sid);
+                if (hr == unchecked((int)0x800700B7)) hr = DeriveAppContainerSidFromAppContainerName(Container, out sid);      // it is there already
+                if (hr == 0) break;
+                Thread.Sleep(100);                                                          // another helper is making it at this moment
+            }
             if (hr != 0) Marshal.ThrowExceptionForHR(hr);
             try { return new SecurityIdentifier(sid).Value; } finally { FreeSid(sid); }
         }

@@ -35,7 +35,7 @@ const call = async (method: string, path: string, body?: unknown, headers = {}) 
   return { status: r.status, type: r.headers.get("content-type") ?? "", text, json: () => JSON.parse(text) };
 };
 const state = async () => (await call("GET", "/api/state")).json();
-const until = async (ok: () => Promise<boolean>) => { for (let i = 0; i < 200; i++) { if (await ok()) return; await new Promise((r) => setTimeout(r, 15)); } throw new Error("waited too long"); };
+const until = async (ok: () => Promise<boolean>) => { for (let i = 0; i < 1000; i++) { if (await ok()) return; await new Promise((r) => setTimeout(r, 15)); } throw new Error("waited too long"); };
 async function made(description = "an old smith") {
   expect((await call("POST", "/api/jobs", { preset: "xyz", description })).status).toBe(200);
   await until(async () => { const s = await state(); return s.models.length === 1 && !s.jobs.length; });

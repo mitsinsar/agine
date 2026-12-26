@@ -8,7 +8,7 @@ done
 wait
 bad=0
 for f in test_*.py; do
-  if [ "$(cat "$out/$f.code")" = 0 ]; then echo "$f: $(grep '^Ran' "$out/$f") OK"; else bad=1; echo "$f: FAILED"; grep -vE '^(Info|Blender|$)' "$out/$f" | tail -60; fi
+  if [ "$(cat "$out/$f.code")" = 0 ]; then echo "$f: $(grep '^Ran' "$out/$f") OK"; else bad=1; echo "$f: FAILED"; { sed -n '/^=====/,/^Ran /p' "$out/$f"; echo "--- the end of its output:"; grep -vE '^(Info|Blender|$)' "$out/$f" | tail -20; } | head -120; fi
 done
 [ $bad = 0 ] && echo "All Blender tests passed"
 exit $bad

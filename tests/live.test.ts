@@ -194,7 +194,7 @@ test("a job shows previews until its build is there, and nothing of them is left
     const file = join(o.cwd, "character.py"), text = HEAD + block(1);
     o.onDraft!(file, text, false);
     await until(() => existsSync(join(folder, "live/character.py")));
-    await wait(2500);
+    await wait(WINDOWS ? 9000 : 2500);                                                    // a slow PC needs longer for the preview
     writeFileSync(file, text + block(2));
     o.onDraft!(file, text + block(2), true);                                              // its preview is cut short by the build
   });

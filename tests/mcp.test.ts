@@ -55,7 +55,7 @@ beforeEach(async () => {
     exporter: async (dir, engine, name) => { const folder = join(dir, "exports", engine, name), zip = `${folder}.zip`; mkdirSync(folder, { recursive: true }); writeFileSync(join(folder, "README.txt"), "x"); writeFileSync(join(folder, "character.glb"), "x"); writeFileSync(zip, "PK"); return { folder, zip }; },
   });
 });
-afterEach(async () => { for (const c of children) c.kill("SIGKILL"); await app.close(); for (const d of [home, project]) rmSync(d, { recursive: true, force: true }); });
+afterEach(async () => { for (const c of children) c.kill("SIGKILL"); await app.close(); for (const d of [home, project]) rmSync(d, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }); });
 
 type Reply = { id?: number | null; method?: string; params?: any; result?: any; error?: { code: number; message: string; data?: any } };
 type Client = ReturnType<typeof connect>;
