@@ -68,13 +68,21 @@ export function jobPicture(job: Job) {
   return n || job.images.length ? `/files/jobs/${job.id}?${n ?? 0}` : undefined;
 }
 
+/** Appears after a minute, so a long step does not look stuck. */
+function Elapsed({ since }: { since?: number }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 10_000); return () => clearInterval(t); }, []);
+  const minutes = since ? Math.floor((now - since) / 60_000) : 0;
+  return minutes > 0 && <span className="hint">, {minutes} {minutes === 1 ? "minute" : "minutes"} so far</span>;
+}
+
 /** What a job is doing, and the buttons that make sense right now. */
 export function JobStatus({ job, held }: { job: Job; held?: string }) {
   const { busy, error, run } = useAction(), go = (body = {}) => run(() => send("POST", `/api/jobs/${job.id}/continue`, body));
   const running = job.status === "running", last = job.rounds.at(-1);
   return (
     <div className="job">
-      <p className="step" aria-live="polite">{running && <span className="spinner" aria-hidden />}{running ? job.step ?? "Starting" : WORDS[job.status]}</p>
+      <p className="step" aria-live="polite">{running && <span className="spinner" aria-hidden />}{running ? job.step ?? "Starting" : WORDS[job.status]}{running && <Elapsed since={job.stepSince} />}</p>
       {job.message && <p>{job.message}</p>}
       {job.status === "queued" && held && <p className="hint">Another job is paused. Continue or cancel that one first.</p>}
       {running && last && <p className="hint">{job.rounds.length} of at most 6 builds. {last.error ? "The last one did not build." : last.failed.length ? `Last build: ${last.failed.length} ${last.failed.length === 1 ? "problem" : "problems"} to fix.` : "The last build passed every check."}</p>}

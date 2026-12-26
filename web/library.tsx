@@ -18,13 +18,15 @@ export function LibraryPage({ state }: { state: State }) {
   const set = (to: Partial<typeof remembered>) => setFilter(Object.assign(remembered, { ...filter, ...to }) && { ...remembered });
   const { models, jobs, presets } = state;
   const shown = useMemo(() => models.filter((m) => matches(m, filter.search) && (!filter.preset || m.preset === filter.preset) && (!filter.body || m.body === filter.body) && (!filter.weapon || m.weapon === filter.weapon)), [models, filter]);
-  const active = Object.values(filter).some(Boolean), making = jobs.filter((j) => j.kind === "create").reverse(), changing = new Set(jobs.map((j) => j.modelId));
+  const active = Object.values(filter).some(Boolean), all = jobs.filter((j) => j.kind === "create").reverse(), changing = new Set(jobs.map((j) => j.modelId));
+  // a job has no name, tags or weapon yet, so only the search, the preset and a chosen body can match it
+  const making = all.filter((j) => matches({ name: "", description: j.description, tags: [] }, filter.search) && (!filter.preset || j.preset === filter.preset) && (!filter.body || j.body === filter.body) && !filter.weapon);
   const pick = (name: "preset" | "body" | "weapon", label: string, options: [string, string][]) => (
     <label>{label} <select value={filter[name]} onChange={(e) => set({ [name]: e.target.value })}><option value="">All</option>{options.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
   );
   const used = (key: "body" | "weapon", words: Record<string, string>) => [...new Set(models.map((m) => m[key]))].filter(Boolean).map((v): [string, string] => [v, say(words, v)]);
 
-  if (!models.length && !making.length) return (
+  if (!models.length && !all.length) return (
     <section className="empty">
       <h1>Your library is empty</h1>
       <p>Describe a character, add reference images, or both. It takes a few minutes, and arrives ready to walk, run and attack.</p>
@@ -65,7 +67,7 @@ export function LibraryPage({ state }: { state: State }) {
           );
         })}
       </ul>
-      {!shown.length && active && <section className="empty"><p>Nothing matches.</p><button onClick={() => set({ search: "", preset: "", body: "", weapon: "" })}>Show everything</button></section>}
+      {!shown.length && !making.length && active && <section className="empty"><p>Nothing matches.</p><button onClick={() => set({ search: "", preset: "", body: "", weapon: "" })}>Show everything</button></section>}
     </>
   );
 }

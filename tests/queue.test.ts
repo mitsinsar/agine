@@ -142,3 +142,12 @@ test("only bodies the preset can build are accepted", async () => {
   expect(() => queue.create({ preset: "xyz", description: "x", body: "snake" })).toThrow(/body/i);
   expect(queue.create({ preset: "xyz", description: "x", body: "quadruped" })).toMatchObject({ body: "quadruped", bodies: ["humanoid", "quadruped"] });
 });
+
+test("a running job says what it is doing and since when", async () => {
+  const queue = open(), started = Date.now(), { id } = queue.create({ preset: "xyz", description: "hang" });
+  for (let i = 0; i < 100 && !queue.list()[0]?.step; i++) await new Promise((r) => setTimeout(r, 5));
+  const job = queue.list().find((j) => j.id === id)!;
+  expect(job.step).toMatch(/designing/);
+  expect(job.stepSince).toBeGreaterThanOrEqual(started);
+  await queue.cancel(id);
+});

@@ -4,7 +4,7 @@ import type { JobState } from "../src/job.ts";
 import type { Model } from "../src/library.ts";
 import type { Preset } from "../src/presets.ts";
 
-export type Job = JobState & { step?: string };
+export type Job = JobState & { step?: string; stepSince?: number };
 export type State = {
   models: Model[]; jobs: Job[]; held?: string; presets: Preset[]; engines: typeof ENGINES; settings: { engine: string }; problems: string[];
 };

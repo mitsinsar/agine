@@ -16,7 +16,7 @@ export class Queue {
   private presets: Presets;
   private tools: Partial<Tools>;
   private jobs = new Map<string, JobState>();
-  private steps = new Map<string, string>();
+  private steps = new Map<string, { text: string; since: number }>();
   private listeners = new Set<() => void>();
   private current?: { id: string; stop: AbortController; done: Promise<void> };
   private open = false;
@@ -50,7 +50,7 @@ export class Queue {
   private changed() { for (const l of this.listeners) l(); }
 
   /** Everything that is not finished, oldest first, with what is happening right now. */
-  list() { return [...this.jobs.values()].sort((a, b) => a.created.localeCompare(b.created)).map((j) => ({ ...j, step: this.steps.get(j.id) })); }
+  list() { return [...this.jobs.values()].sort((a, b) => a.created.localeCompare(b.created)).map((j) => ({ ...j, step: this.steps.get(j.id)?.text, stepSince: this.steps.get(j.id)?.since })); }
   get(id: string) { return this.jobs.get(id); }
   /** Why nothing is running although jobs are waiting. */
   get held() { return [...this.jobs.values()].find((j) => j.status === "paused")?.message; }
@@ -140,7 +140,7 @@ export class Queue {
     try {
       end = await continueJob(state, {
         home: this.home, presetDir: isPreset(state) ? this.presets.dir("xyz", 1) : this.presets.dir(state.preset, state.presetVersion), signal,
-        onStep: (s) => { this.steps.set(state.id, s); this.changed(); },
+        onStep: (s) => { this.steps.set(state.id, { text: s, since: Date.now() }); this.changed(); },
         onSave: (j) => { this.jobs.set(j.id, structuredClone(j)); },
       }, this.tools);
     } catch (e) {
