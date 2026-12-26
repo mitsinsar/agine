@@ -1,0 +1,130 @@
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { continueJob, createChange, createJob, jobDir, saveJob, type Image, type JobState, type Tools } from "./job.ts";
+import type { Library } from "./library.ts";
+import type { Presets } from "./presets.ts";
+
+const ENDED = new Set(["done", "done_with_problems"]);
+
+/** Runs jobs one at a time. The files on disk are the record, so the app can stop at any moment. */
+export class Queue {
+  private home: string;
+  private library: Library;
+  private presets: Presets;
+  private tools: Partial<Tools>;
+  private jobs = new Map<string, JobState>();
+  private steps = new Map<string, string>();
+  private listeners = new Set<() => void>();
+  private current?: { id: string; stop: AbortController; done: Promise<void> };
+  private open = false;
+
+  constructor(home: string, library: Library, presets: Presets, tools: Partial<Tools> = {}) {
+    this.home = home; this.library = library; this.presets = presets; this.tools = tools;
+  }
+
+  start() {
+    const root = join(this.home, "jobs");
+    for (const id of existsSync(root) ? readdirSync(root).sort() : []) {
+      let job: JobState;
+      try { job = JSON.parse(readFileSync(join(root, id, "job.json"), "utf8")); } catch { continue; }
+      if (!job.kind || job.id !== id || job.filed) continue;                 // made by the command line, or already dealt with
+      if (job.status === "running") saveJob(this.home, job = { ...job, status: "interrupted" });
+      this.jobs.set(id, job);
+      if (ENDED.has(job.status)) this.file(job);
+    }
+    this.open = true;
+    this.next();
+  }
+
+  /** Stops the running job in a way that can be continued. */
+  async stop() {
+    this.open = false;
+    this.current?.stop.abort();
+    await this.current?.done;
+  }
+
+  on(listener: () => void) { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
+  private changed() { for (const l of this.listeners) l(); }
+
+  /** Everything that is not finished, oldest first, with what is happening right now. */
+  list() { return [...this.jobs.values()].sort((a, b) => a.created.localeCompare(b.created)).map((j) => ({ ...j, step: this.steps.get(j.id) })); }
+  get(id: string) { return this.jobs.get(id); }
+  /** Why nothing is running although jobs are waiting. */
+  get held() { return [...this.jobs.values()].find((j) => j.status === "paused")?.message; }
+
+  create(o: { preset: string; description: string; images?: Image[]; body?: string; requestId?: string }) {
+    const p = this.presets.latest(o.preset);
+    return this.repeated(o.requestId) ?? this.add(createJob({ ...o, home: this.home, presetDir: this.presets.dir(p.slug, p.version) }));
+  }
+
+  change(o: { model: string; version: number; request: string; images?: Image[]; requestId?: string }) {
+    const again = this.repeated(o.requestId);
+    if (again) return again;
+    const m = this.library.get(o.model);
+    if (!m.versions.some((v) => v.n === o.version)) throw new Error(`There is no version ${o.version}.`);
+    if ([...this.jobs.values()].some((j) => j.modelId === m.id)) throw new Error("A change to this model is already in progress. Finish or cancel it first.");
+    const script = readFileSync(join(this.library.versionDir(m.id, o.version), "character.py"), "utf8");
+    return this.add(createChange({ ...o, home: this.home, presetDir: this.presets.dir(m.preset, m.presetVersion), preset: m.preset, script, model: m }));
+  }
+
+  continue(id: string, more: { body?: string } = {}) {
+    const job = this.jobs.get(id);
+    if (!job || !["paused", "interrupted", "failed", "needs_body"].includes(job.status)) throw new Error("This job cannot be continued.");
+    this.put({ ...job, ...more, status: "queued", resume: job.status });
+    this.next();
+  }
+
+  /** Ends a job for good, whatever state it is in. */
+  async cancel(id: string) {
+    const job = this.jobs.get(id);
+    if (!job) return;
+    if (this.current?.id === id) { this.current.stop.abort(); await this.current.done; }
+    if (this.jobs.has(id)) this.close({ ...this.jobs.get(id)!, status: "canceled" });
+    this.next();
+  }
+
+  async removeModel(id: string) {
+    for (const j of [...this.jobs.values()]) if (j.modelId === id) { await this.cancel(j.id); rmSync(jobDir(this.home, j.id), { recursive: true, force: true }); }
+    await this.library.remove(id);
+    this.changed();
+  }
+
+  private repeated(requestId?: string) { return requestId ? [...this.jobs.values()].find((j) => j.requestId === requestId) : undefined; }
+  private add(job: JobState) { this.jobs.set(job.id, job); this.changed(); this.next(); return job; }
+  private put(job: JobState) { saveJob(this.home, job); this.jobs.set(job.id, job); this.changed(); }
+  private close(job: JobState) { saveJob(this.home, { ...job, filed: true }); this.jobs.delete(job.id); this.steps.delete(job.id); this.changed(); }
+
+  private file(job: JobState) {
+    try { this.library.addVersion(job); this.close(job); }
+    catch (e) { this.put({ ...job, status: "failed", message: `The result could not be added to the library: ${(e as Error).message}` }); }
+  }
+
+  private next() {
+    if (!this.open || this.current || this.held) return;
+    const waiting = this.list().filter((j) => j.status === "queued"), job = waiting.find((j) => j.resume) ?? waiting[0];
+    if (!job) return;
+    const { step: _, ...state } = job, stop = new AbortController();
+    this.jobs.set(job.id, { ...state, status: "running" });
+    this.current = { id: job.id, stop, done: this.run(state, stop.signal) };
+    this.changed();
+  }
+
+  private async run(state: JobState, signal: AbortSignal) {
+    let end: JobState;
+    try {
+      end = await continueJob(state, {
+        home: this.home, presetDir: this.presets.dir(state.preset, state.presetVersion), signal,
+        onStep: (s) => { this.steps.set(state.id, s); this.changed(); },
+        onSave: (j) => { this.jobs.set(j.id, structuredClone(j)); },
+      }, this.tools);
+    } catch (e) {
+      end = { ...this.jobs.get(state.id)!, status: "failed", message: (e as Error).message };
+      try { saveJob(this.home, end); } catch { /* the disk may be full; the message still reaches the page */ }
+    }
+    this.steps.delete(state.id);
+    this.jobs.set(state.id, end);
+    this.current = undefined;
+    if (ENDED.has(end.status)) this.file(end); else this.changed();
+    this.next();
+  }
+}

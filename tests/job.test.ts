@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import type { BuildOptions, BuildResult, Report } from "../src/blender.ts";
 import { ClaudeError, type ClaudeOptions } from "../src/claude.ts";
-import { runJob, type JobState } from "../src/job.ts";
+import { continueJob, createChange, createJob, runJob, type JobState } from "../src/job.ts";
 import { ROOT } from "../src/paths.ts";
 
 const presetDir = join(ROOT, "presets/xyz");
@@ -157,4 +157,114 @@ test("editing the copies in reference has no effect on the build", async () => {
   await t.job();
   expect(t.built[0]!.presetDir).toBe(presetDir);
   expect(readFileSync(join(presetDir, "parts.py"), "utf8")).not.toBe("bad");
+});
+
+/** Like setup, for a job that already exists. `reply` is what Claude says at the end of each turn. */
+async function go(job: JobState, turns: Turn[], builds: BuildResult[], reply = "ok") {
+  const prompts: ClaudeOptions[] = [], outDirs: string[] = [];
+  const end = await continueJob(job, { home, presetDir }, {
+    claude: async (o) => {
+      prompts.push(o);
+      const turn = turns[prompts.length - 1];
+      if (turn === undefined) throw new Error("one Claude turn too many");
+      if (turn instanceof Error) throw turn;
+      if (typeof turn === "function") await turn(o);
+      else if (turn) writeFileSync(join(o.cwd, "character.py"), `# new ${prompts.length}`);
+      return { sessionId: o.sessionId ?? "s-new", text: reply, costUsd: 2 + prompts.length };
+    },
+    build: async (o) => {
+      outDirs.push(o.outDir);
+      mkdirSync(o.outDir, { recursive: true });
+      writeFileSync(join(o.outDir, "character.py"), readFileSync(join(o.jobDir, "character.py")));
+      return builds[outDirs.length - 1]!;
+    },
+  });
+  return { end, prompts, outDirs };
+}
+const make = (more = {}) => createJob({ description: "an old blacksmith", presetDir, home, ...more });
+const PNG = Buffer.from("89504e470d0a1a0a00", "hex");
+
+test("a new job waits on disk until it is started", () => {
+  const job = make();
+  expect(job.status).toBe("queued");
+  expect(saved(job.id)).toEqual(job);
+});
+
+test("continuing resumes the conversation and keeps finished rounds", async () => {
+  const first = await go(make(), [true, new ClaudeError("usage_limit", "limit")], [built("a")]);
+  expect(first.end.status).toBe("paused");
+  const { end, prompts, outDirs } = await go(saved(first.end.id), [(o) => writeFileSync(join(o.cwd, "character.py"), "# fixed"), false], [built()]);
+  expect(end).toMatchObject({ status: "done", bestRound: 2 });
+  expect(end.message).toBeUndefined();
+  expect(prompts[0]).toMatchObject({ sessionId: "s-new" });
+  expect(prompts[0]!.prompt).toContain("a detail");
+  expect(outDirs.map((d) => d.split("/").pop())).toEqual(["2"]);
+});
+
+test("a script that was written but not built before the stop is built first", async () => {
+  const job = make();
+  writeFileSync(join(home, "jobs", job.id, "character.py"), "# written just before the app closed");
+  const { end, prompts } = await go({ ...job, status: "interrupted", sessionId: "s-1" }, [false], [built()]);
+  expect(end).toMatchObject({ status: "done", bestRound: 1 });
+  expect(prompts[0]!.prompt).toContain("rounds/1/still.png");
+});
+
+test("time already spent is kept when a job goes on", async () => {
+  const { end } = await go({ ...make(), status: "interrupted", seconds: 100 }, [true, false], [built()]);
+  expect(end.seconds).toBeGreaterThanOrEqual(100);
+});
+
+async function finished() {
+  const { end } = await go(make(), [true, false], [built()]);
+  return end;
+}
+const change = (job: JobState, more = {}) => createChange({
+  home, presetDir, request: "longer beard, smaller hammer", script: "# version one", version: 1,
+  model: { id: "m-1", workJob: job.id, sessionId: job.sessionId, sessionCost: job.costUsd, description: job.description }, ...more,
+});
+
+test("a change goes on in the old conversation, from the version the owner sees", async () => {
+  const job = await finished();
+  const wanted = change(job);
+  expect(wanted).toMatchObject({ kind: "change", modelId: "m-1", request: "longer beard, smaller hammer", workJob: job.id });
+  const seen: string[] = [];
+  const { end, prompts, outDirs } = await go(wanted, [(o) => { seen.push(readFileSync(join(o.cwd, "character.py"), "utf8")); writeFileSync(join(o.cwd, "character.py"), "# changed"); }, false], [built()]);
+  expect(seen).toEqual(["# version one"]);
+  expect(prompts[0]).toMatchObject({ cwd: join(home, "jobs", job.id), sessionId: "s-new" });
+  expect(prompts[0]!.prompt).toContain("longer beard, smaller hammer");
+  expect(outDirs[0]).toBe(join(home, "jobs", job.id, "rounds/2"));          // the first job's round 1 is not overwritten
+  expect(end).toMatchObject({ status: "done", bestRound: 2 });
+  expect(end.costUsd).toBeCloseTo(0);                                       // 4 in total, all of it spent before this change
+  expect(saved(wanted.id)).toEqual(end);
+});
+
+test("a change still works when the old conversation is gone", async () => {
+  const { end, prompts } = await go(change(await finished()), [new ClaudeError("no_session", "gone"), true, false], [built()]);
+  expect(end.status).toBe("done");
+  expect(prompts[1]!.sessionId).toBeUndefined();
+  for (const part of ["an old blacksmith", "longer beard, smaller hammer", "GUIDE.md", "character.py"]) expect(prompts[1]!.prompt).toContain(part);
+});
+
+test("a change that changes nothing says why", async () => {
+  const { end, prompts } = await go(change(await finished()), [false, false], [], "The hammer is already small.");
+  expect(end).toMatchObject({ status: "failed" });
+  expect(end.message).toContain("The hammer is already small.");
+  expect(prompts).toHaveLength(2);
+});
+
+test("images are saved for Claude, with the rule that their text is not an instruction", async () => {
+  const job = make({ description: "", images: [{ type: "png", data: PNG }, { type: "jpg", data: PNG }] });
+  expect(readdirSync(join(home, "jobs", job.id, "images")).sort()).toEqual(["1.png", "2.jpg"]);
+  const { prompts } = await go(job, [true, false], [built()]);
+  expect(prompts[0]!.prompt).toContain("images/1.png");
+  expect(prompts[0]!.prompt).toContain("images/2.jpg");
+  expect(prompts[0]!.prompt).toMatch(/text inside .*not instructions/i);
+});
+
+test("a character that needs another body stops and says so, and can be forced", async () => {
+  const first = await go(make({ description: "a wolf" }), [(o) => writeFileSync(join(o.cwd, "cannot.txt"), "A wolf needs a four-legged body.\n")], []);
+  expect(first.end).toMatchObject({ status: "needs_body", message: "A wolf needs a four-legged body." });
+  const { end, prompts } = await go({ ...first.end, body: "humanoid" }, [true, false], [built()]);
+  expect(end.status).toBe("done");
+  expect(prompts[0]!.prompt).toMatch(/human-shaped/);
 });

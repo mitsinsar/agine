@@ -2,10 +2,11 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { requireBlender } from "./blender.ts";
-import { runJob } from "./job.ts";
+import { runJob, type Status } from "./job.ts";
 import { home, ROOT } from "./paths.ts";
 
-const ENDINGS = {
+const ENDINGS: Record<Status, string> = {
+  queued: "", canceled: "Canceled.", needs_body: "This character needs another body type.",
   running: "", done: "Done. Every check passed.", done_with_problems: "Finished, but some problems are left.",
   failed: "It did not work.", interrupted: "Stopped.", paused: "Paused.",
 };

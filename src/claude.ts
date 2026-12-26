@@ -1,6 +1,6 @@
 import { runProcess, type Finished } from "./process.ts";
 
-export type ClaudeProblem = "missing" | "signed_out" | "usage_limit" | "failed";
+export type ClaudeProblem = "missing" | "signed_out" | "usage_limit" | "no_session" | "failed";
 export class ClaudeError extends Error {
   problem: ClaudeProblem;
   constructor(problem: ClaudeProblem, message: string) { super(message); this.problem = problem; }
@@ -50,5 +50,6 @@ function explain(error: string | undefined, text: string) {
   if (error === "rate_limit" || /hit your .*limit|usage limit/i.test(text)) {
     return new ClaudeError("usage_limit", `Your Claude usage limit is reached. ${text}`.trim());
   }
+  if (/no conversation found/i.test(text)) return new ClaudeError("no_session", "The earlier conversation is no longer available.");
   return new ClaudeError("failed", text ? `Claude Code stopped: ${text.slice(0, 500)}` : "Claude Code stopped without an answer.");
 }

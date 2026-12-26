@@ -38,7 +38,7 @@ test("the prompt arrives unchanged", async () => {
 });
 
 test.each([
-  ["signed_out", "signed_out"], ["expired", "signed_out"], ["limit", "usage_limit"], ["weekly", "usage_limit"], ["error", "failed"], ["silent", "failed"],
+  ["signed_out", "signed_out"], ["expired", "signed_out"], ["limit", "usage_limit"], ["weekly", "usage_limit"], ["error", "failed"], ["gone", "no_session"], ["silent", "failed"],
 ])("%s is recognized as %s", async (scenario, problem) => {
   vi.stubEnv("FAKE_CLAUDE", scenario);
   const e = await runClaude({ cwd, prompt: "hi" }).catch((e) => e);

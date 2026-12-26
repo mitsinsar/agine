@@ -1,0 +1,40 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { BuildResult, Report } from "../src/blender.ts";
+import { createChange, createJob, jobDir, saveJob, type JobState } from "../src/job.ts";
+import { ROOT } from "../src/paths.ts";
+
+export const xyz = join(ROOT, "presets/xyz");
+export const report = (more = {}): Report => ({
+  ok: true, triangles: 3000, height: 1.7, speeds: { walk: .7, run: 2 }, checks: [],
+  meta: { name: "Old Smith", tags: ["old", "smith"], weapon_type: "heavy", preset: "XYZ", preset_version: 1 }, ...more,
+});
+export const FILES = ["character.py", "character.blend", "character.glb", "thumb.png", "still.png", "motion.png"];
+
+/** What a build leaves behind. */
+export function fillRound(dir: string, r = report()) {
+  mkdirSync(dir, { recursive: true });
+  for (const f of FILES) writeFileSync(join(dir, f), `${f} of ${dir}`);
+  writeFileSync(join(dir, "report.json"), JSON.stringify(r));
+}
+export const fakeBuild = async (o: { outDir: string }): Promise<BuildResult> => { fillRound(o.outDir); return { ok: true, dir: o.outDir, report: report() }; };
+
+/** A job that ended well, with its files, without running anything. */
+export function finishedJob(home: string, more: Partial<JobState> = {}, r = report()) {
+  const job: JobState = {
+    ...createJob({ description: "an old blacksmith", presetDir: xyz, home }), status: "done", sessionId: "s-1", sessionCost: 1, costUsd: 1, bestRound: 1,
+    rounds: [{ n: 1, seconds: 1, failed: [] }], ...more,
+  };
+  fillRound(join(jobDir(home, job.workJob), "rounds", String(job.bestRound)), r);
+  saveJob(home, job);
+  return job;
+}
+export function finishedChange(home: string, modelId: string, workJob: string, n: number, r = report()) {
+  const job: JobState = {
+    ...createChange({ home, presetDir: xyz, request: "longer beard", script: "x", version: 1, model: { id: modelId, workJob, description: "an old blacksmith" } }),
+    status: "done", sessionId: "s-2", sessionCost: 3, costUsd: 2, bestRound: n, rounds: [{ n, seconds: 1, failed: [] }],
+  };
+  fillRound(join(jobDir(home, workJob), "rounds", String(n)), r);
+  saveJob(home, job);
+  return job;
+}

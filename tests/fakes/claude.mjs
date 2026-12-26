@@ -17,6 +17,7 @@ switch (process.env.FAKE_CLAUDE) {
   case "limit": problem("rate_limit", "You've hit your session limit · resets 3pm"); process.exit(1); break;
   case "weekly": result({ is_error: true, result: "You've hit your weekly limit" }); break;
   case "error": result({ subtype: "error_during_execution", is_error: true, result: "Something broke" }); break;
+  case "gone": console.error("No conversation found with session ID: s-1"); result({ subtype: "error_during_execution", is_error: true, result: undefined, total_cost_usd: 0 }); process.exit(1); break;
   case "silent": process.exit(1); break;
   case "hang": await new Promise((r) => setTimeout(r, 60_000)); break;
   default:
