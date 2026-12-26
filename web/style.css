@@ -25,6 +25,7 @@ button:hover:not(:disabled), .button:hover { background: var(--hover); }
 button:disabled { opacity: .5; cursor: default; }
 button.main, .button.main { background: var(--main); border-color: var(--main); color: var(--on-main); }
 button.main:hover:not(:disabled), .button.main:hover { background: var(--main); filter: brightness(1.08); }
+button[aria-pressed=true] { box-shadow: 0 0 0 1px var(--main); border-color: var(--main); }
 button.quiet { border-color: transparent; background: none; color: var(--main); padding-inline: 8px; }
 button.quiet:hover { background: var(--hover); }
 button.danger { color: var(--bad); }
@@ -71,8 +72,7 @@ input[type=range] { width: 100%; margin: 0; accent-color: var(--main); }
 .segments, .group { display: inline-flex; }
 .group button { min-height: 32px; padding: 4px 12px; border: 0; border-radius: 6px; background: none; }
 .group button:hover:not([aria-pressed=true]) { background: color-mix(in srgb, var(--panel) 50%, transparent); }
-.group button[aria-pressed=true], .versions button[aria-pressed=true] { background: var(--panel); box-shadow: 0 0 0 1px var(--line); }
-.versions button[aria-pressed=true] { box-shadow: 0 0 0 1px var(--main); border-color: var(--main); }
+.group button[aria-pressed=true] { background: var(--panel); box-shadow: 0 0 0 1px var(--line); }
 .facet { width: 12px; height: 11px; flex: none; fill: var(--main); }
 .facet path + path { opacity: .55; }
 .brand .facet { width: 20px; height: 18px; }
@@ -165,6 +165,7 @@ dialog::backdrop { background: rgb(0 0 0 / .4); }
   header { padding: 12px 16px; gap: 16px; }
   .model { grid-template-columns: minmax(0, 1fr); gap: 20px; }
   .maker { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .kinds label { flex-grow: 0; }
   .demo { position: static; }
   .demo canvas { height: 46vh; }
   .stage { position: static; }

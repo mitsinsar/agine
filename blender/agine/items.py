@@ -9,9 +9,10 @@ from .palette import Palette
 KINDS = ("weapon", "shield", "item")
 WEAPONS = ("one_handed", "heavy", "bow")
 SIZE = {"weapon": (.15, 2.2), "shield": (.2, 1.4), "item": (.03, 3)}        # longest side in meters
-GRIP = {"weapon": .045, "item": .07}                                        # how thick what the hand closes around may be
+GRIP = {"weapon": .045, "item": .05}                                        # how thick what the hand closes around may be
 BACK, STRAP, ARM = .10, .13, .075                                           # a shield stays this far out, except for its strap, which has to reach the arm
 BASE = .005
+FIST, SHOWS = (.05, .07, .055), .6                                         # half the size of a large hand, and how much of a held item has to stick out of it
 
 def slot(meta):
     """The bone it hangs on, or None for something that stands on the floor."""
@@ -49,6 +50,16 @@ def _grip(meta, parts):
         if d > most: return _result("grip", False, d * CM, most * CM, "cm", f"at (0, 0, {z:g}), where {hand} holds it, it is {d * CM:.1f} cm to the surface, too thick to close a hand around. At most {most * CM:g}")
     return _result("grip", True, 0, most * CM, "cm", "it can be held")
 
+def _visible(parts):
+    out = total = 0
+    for p in parts:
+        tri = p.points[np.array(p.tris)]
+        area = np.linalg.norm(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1)
+        total += area.sum()
+        out += area[(np.abs(tri.mean(1)) > FIST).any(1)].sum()
+    share = out / total
+    return _result("visible", share >= SHOWS, share * 100, SHOWS * 100, "%", "enough of it shows" if share >= SHOWS else f"{100 - share * 100:.0f}% of it is hidden in the hand. Make it larger, and put what people should see above z = {FIST[2]:.2f}")
+
 def _base(points):
     low, high = points.min(0), points.max(0)
     x, y = (low + high)[:2] / 2
@@ -69,7 +80,7 @@ def run_checks(ob, meta, preset):
         _result("loose_parts", not loose, len(loose), 0, "groups", "; ".join(notes) or "every part is attached"),
         checks.palette_used([ob], preset["palette"]),
         _result("triangles", tris <= budget, tris, budget, "triangles", f"{tris} of {budget} triangles"),
-    ] + ([checks.triangles_used(tris, preset["triangle_target"])] if preset.get("triangle_target") else [])
+    ] + ([_visible(parts)] if meta["body"] == "item" and slot(meta) else []) + ([checks.triangles_used(tris, preset["triangle_target"])] if preset.get("triangle_target") else [])
 
 # ---- somebody to hold it ----
 

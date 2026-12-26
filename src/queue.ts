@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { bodiesOf, continueJob, createChange, createJob, createPresetChange, createGearJob, createPresetJob, isPreset, jobDir, passed, saveJob, type Image, type JobState, type Tools } from "./job.ts";
+import { bodiesOf, continueJob, createChange, createJob, createPresetChange, createGearJob, createPresetJob, isPreset, jobDir, passed, saveJob, type GearTriangles, type Image, type JobState, type Tools } from "./job.ts";
 import { withGear, type Gear } from "./gear.ts";
 import type { Library, Model } from "./library.ts";
 import { presetSources } from "./preset-build.ts";
@@ -74,7 +74,9 @@ export class Queue {
     if ([...this.jobs.values()].some((j) => j.modelId === m.id)) throw new Error("A change to this model is already in progress. Finish or cancel it first.");
     const script = readFileSync(join(this.library.versionDir(m.id, o.version), "character.py"), "utf8");
     const request = o.request.trim() || !o.triangles ? o.request : `Use about ${o.triangles.toLocaleString("en-US")} triangles.`;
-    return this.add(createChange({ ...o, request, triangles: o.triangles ?? v.target, limit: v.limit, options: v.options, ...(isItemKind(v.body) ? { body: v.body } : {}), home: this.home, presetDir: this.presets.dir(m.preset, m.presetVersion), preset: m.preset, script, model: m }));
+    // the new request may take the weapon away or change it, so what was chosen at the start is no longer checked
+    const { weapon: _, shield: __, held: ___, ...options } = v.options ?? {};
+    return this.add(createChange({ ...o, request, triangles: o.triangles ?? v.target, limit: v.limit, gear: v.gear, ...(Object.keys(options).length ? { options } : {}), ...(isItemKind(v.body) ? { body: v.body } : {}), home: this.home, presetDir: this.presets.dir(m.preset, m.presetVersion), preset: m.preset, script, model: m }));
   }
 
   /** Puts weapons, shields and items from the library into a character's hands, as a new version. */
@@ -88,10 +90,13 @@ export class Queue {
     if ([...this.jobs.values()].some((j) => j.modelId === m.id)) throw new Error("A change to this model is already in progress. Finish or cancel it first.");
     const weapon = this.take(m, "weapon", o.weapon), shield = this.take(m, "shield", o.shield), presetDir = this.presets.dir(m.preset, m.presetVersion);
     const usual: number = v.limit ?? v.target ?? JSON.parse(readFileSync(join(presetDir, "preset.json"), "utf8")).triangle_budget;
+    const gear: GearTriangles = { ...v.gear };
+    let limit = Math.max(usual, v.triangles);
+    for (const [slot, g] of [["weapon", weapon], ["shield", shield]] as const) if (g !== undefined) { limit += (g?.triangles ?? 0) - (gear[slot] ?? 0); gear[slot] = g?.triangles ?? 0; }
     const what = [weapon ? `${weapon.name} in the hand` : weapon === null && "nothing in the hand", shield ? `${shield.name} on the arm` : shield === null && "no shield"].filter(Boolean).join(", ");
     const { weapon: _, shield: __, ...options } = v.options ?? {};                   // no longer what was chosen when it was made
     return this.add(createGearJob({
-      home: this.home, presetDir, preset: m.preset, model: m, version: v.n, request: what[0]!.toUpperCase() + what.slice(1), limit: Math.max(usual, v.triangles) + (weapon?.triangles ?? 0) + (shield?.triangles ?? 0),
+      home: this.home, presetDir, preset: m.preset, model: m, version: v.n, request: what[0]!.toUpperCase() + what.slice(1), limit, gear,
       script: withGear(this.library.script(m.id, v.n), { weapon, shield }), ...(Object.keys(options).length ? { options } : {}), ...(o.requestId ? { requestId: o.requestId } : {}),
     }));
   }
@@ -171,10 +176,10 @@ export class Queue {
   private repeated(requestId?: string) { return requestId ? [...this.jobs.values()].find((j) => j.requestId === requestId) : undefined; }
   private add(job: JobState) { this.jobs.set(job.id, job); this.changed(); this.next(); return job; }
   private put(job: JobState) { saveJob(this.home, job); this.jobs.set(job.id, job); this.changed(); }
-  private close(job: JobState) { saveJob(this.home, { ...job, filed: true }); this.jobs.delete(job.id); this.steps.delete(job.id); this.changed(); }
+  private close(job: JobState) { if (job.kind === "gear") rmSync(jobDir(this.home, job.id), { recursive: true, force: true }); else saveJob(this.home, { ...job, filed: true }); this.jobs.delete(job.id); this.steps.delete(job.id); this.changed(); }
 
   private file(job: JobState) {
-    try { if (isPreset(job)) this.presets.addDraft(job); else this.library.addVersion(job); this.close(job); if (job.kind === "gear") rmSync(jobDir(this.home, job.id), { recursive: true, force: true }); }
+    try { if (isPreset(job)) this.presets.addDraft(job); else this.library.addVersion(job); this.close(job); }
     catch (e) {
       const kept: JobState = { ...job, status: "failed", message: `The result could not be kept: ${(e as Error).message}` };
       this.jobs.set(job.id, kept);

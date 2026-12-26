@@ -49,10 +49,10 @@ const LOOKS = ["head", "proportions", "shapes"] as const;
 export function NewPresetPage() {
   const [name, setName] = useState(""), [description, setDescription] = useState(""), [images, setImages] = useState<string[]>([]);
   const [options, setOptions] = useState<PresetOptions>({}), [colors, setColors] = useState<Color[]>([]), [shown, setShown] = useState<"humanoid" | "item">("humanoid");
-  const { busy, error, run } = useAction(), requestId = useRef(crypto.randomUUID()), set = Object.values(options).filter((v) => v !== undefined).length + (colors.length ? 1 : 0);
+  const { busy, error, run } = useAction(), requestId = useRef(crypto.randomUUID()), set = Object.entries(options).filter(([k, v]) => v !== undefined && !/triangles/i.test(k)).length + (colors.length ? 1 : 0);
   const triangles = options.triangles ?? 5000, itemTriangles = options.itemTriangles ?? DEFAULT_ITEM_TRIANGLES;
   const create = () => run(async () => {
-    const job = await send<Job>("POST", "/api/presets", { name, description, images: plainImages(images), options: { ...options, colors }, requestId: requestId.current });
+    const job = await send<Job>("POST", "/api/presets", { name, description, images: plainImages(images), options: { ...options, triangles, itemTriangles, colors }, requestId: requestId.current });
     location.hash = `#/preset/${job.preset}`;
   });
   return (

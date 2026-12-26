@@ -19,14 +19,16 @@ def item(m):
     m.loft([(-.02, .2, .2), (.02, .2, .2)], "wood", "item", sides=10, M=T(0, -.16, 0) @ R(90, "X"))
     m.block((.10, .11, .05), "leather_dark", "item", T(0, -.10, 0))
 `;
-let home: string, library: Library, presets: Presets, queue: Queue, builds: { dir: string; script: string; preset: { triangle_budget: number; triangle_target?: number } }[], answer: BuildResult | undefined, asked: number;
+let home: string, library: Library, presets: Presets, queue: Queue, builds: { dir: string; script: string; preset: { triangle_budget: number; triangle_target?: number; motion: { stride: number } } }[], answer: BuildResult | undefined, asked: number;
 const hang = (o: ClaudeOptions) => new Promise<never>((_, no) => { asked++; o.signal!.addEventListener("abort", () => no(o.signal!.reason)); });
+let claude: (o: ClaudeOptions) => Promise<{ text: string; sessionId: string; costUsd: number }>;
 beforeEach(() => {
+  claude = hang;
   home = realpathSync(mkdtempSync(join(tmpdir(), "agine-"))); builds = []; answer = undefined; asked = 0;
   const trash = async (p: string) => rmSync(p, { recursive: true });
   library = new Library(home, trash); presets = new Presets(home, trash); presets.seed();
   queue = new Queue(home, library, presets, {
-    claude: hang,
+    claude: (o) => claude(o),
     build: async (o: BuildOptions) => {
       builds.push({ dir: o.jobDir, script: readFileSync(join(o.jobDir, "character.py"), "utf8"), preset: JSON.parse(readFileSync(join(o.presetDir, "preset.json"), "utf8")) });
       if (answer) return answer;
@@ -119,3 +121,44 @@ test("the real build: a real sword and shield in the hands of a real character",
   writeFileSync(join(dir, "character.py"), withGear(knight, { weapon: null, shield: null }));
   expect(await buildAndInspect({ jobDir: dir, outDir: join(home, "out2"), presetDir: xyz })).toMatchObject({ ok: true, report: { meta: { gear: [], weapon_type: "unarmed" } } });
 }, 90_000);
+
+test("the character keeps the movement that was chosen for it", async () => {
+  const who = model("slow knight", knight, { name: "Knight" }, { options: { weapon: "one_handed", motion: { stride: .7 } } }), t = things();
+  queue.gear({ model: who, version: 1, weapon: t.sword });
+  await done(2, who);
+  expect(builds[0]!.preset.motion.stride).toBe(.7);
+});
+
+test("changing gear again does not raise the limit each time", async () => {
+  const t = things();
+  for (let n = 1; n <= 3; n++) { queue.gear({ model: t.who, version: n, weapon: t.sword }); await done(n + 1, t.who); }
+  expect(library.get(t.who).versions.map((v) => v.limit)).toEqual([undefined, 3400, 3400, 3400]);
+  queue.gear({ model: t.who, version: 4, weapon: "none" });
+  await done(5, t.who);
+  expect(library.get(t.who).versions[4]!.limit).toBe(3000);
+});
+
+test("canceled gear leaves nothing behind", async () => {
+  const t = things();
+  answer = { ok: false, error: { type: "ValueError", message: "no" } } as BuildResult;
+  const job = queue.gear({ model: t.who, version: 1, weapon: t.sword });
+  for (let i = 0; i < 300 && queue.list()[0]?.status !== "failed"; i++) await new Promise((r) => setTimeout(r, 10));
+  await queue.cancel(job.id);
+  expect(existsSync(jobDir(home, job.id))).toBe(false);
+});
+
+test("a change may go against what was chosen at the start, and Claude cannot raise its own limits", async () => {
+  const who = model("archer to be", knight, { name: "Knight", weapon_type: "bow" }, { triangles: 3000, options: { weapon: "heavy", shield: true, motion: { stride: .8 } } });
+  claude = async (o) => {
+    asked++;
+    writeFileSync(join(o.cwd, "character.py"), `${knight}\n# a bow now`);
+    const own = join(o.cwd, "preset/preset.json");
+    if (existsSync(own)) writeFileSync(own, JSON.stringify({ ...JSON.parse(readFileSync(own, "utf8")), triangle_budget: 99_999 }));
+    return { text: "done", sessionId: "s-1", costUsd: 1 };
+  };
+  queue.change({ model: who, version: 1, request: "give him a bow and take away the shield" });
+  await done(2, who);
+  expect(library.get(who).versions[1]).toMatchObject({ status: "draft", problems: [], options: { motion: { stride: .8 } } });
+  expect(library.get(who).versions[1]!.options).not.toHaveProperty("weapon");
+  expect(builds[0]!.preset).toMatchObject({ triangle_budget: 3000, motion: { stride: .8 } });
+});

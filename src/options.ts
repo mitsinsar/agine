@@ -34,8 +34,8 @@ export function clampTriangles(value: number, body?: string) {
 
 /** Slider positions from 0 to 100. Each step is the same share of the number, so the low end is finer. */
 export function fromSlider(at: number, body?: string) {
-  const [low, high] = limits(body), n = low * (high / low) ** (Math.min(100, Math.max(0, at)) / 100), step = 10 ** Math.max(0, Math.floor(Math.log10(n)) - 1);
-  return clampTriangles(Math.round(n / step) * step, body);
+  const [low, high] = limits(body), n = low * (high / low) ** (Math.min(100, Math.max(0, at)) / 100), digits = 10 ** Math.floor(Math.log10(n)), first = n / digits, step = Math.max(1, digits / (first < 2 ? 50 : first < 5 ? 20 : 10));   // fine enough that every step is another number
+  return clampTriangles(Math.round(Math.round(n / step) * step), body);
 }
 export function toSlider(triangles: number, body?: string) {
   const [low, high] = limits(body);

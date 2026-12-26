@@ -79,7 +79,7 @@ export class Viewer {
     this.showEdges(this.edges);
     this.showGear(this.gearShown);
     this.play(this.clip);
-    void this.hold(this.wish);
+    void this.hold(this.wish).catch(() => {});             // the stage tells about it when the choice is made
     return this.clips.map((c) => c.name);
   }
 
@@ -131,13 +131,13 @@ export class Viewer {
   /** Draws the edges of every triangle over the model. They follow the animation. */
   showEdges(on: boolean) {
     this.edges = on;
-    for (const l of this.lines) l.visible = on;
-    if (!on || this.lines.length || !this.root) return;
+    if (!on || this.lines.length || !this.root) { this.showGear(this.gearShown); return; }
     const meshes: THREE.Mesh[] = [];
     this.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
     for (const mesh of meshes) {
       const line = mesh.clone(false) as THREE.Mesh;                  // a skinned clone keeps following the same skeleton
       line.material = new THREE.MeshBasicMaterial({ color: "#0b0f14", wireframe: true, transparent: true, opacity: .45, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+      line.userData = { of: mesh };
       line.renderOrder = 1;
       line.frustumCulled = false;
       mesh.parent!.add(line);
@@ -147,7 +147,10 @@ export class Viewer {
   }
 
   get hasGear() { return this.gear.length > 0; }
-  showGear(shown: boolean) { this.gearShown = shown; for (const g of this.gear) g.visible = shown; for (const l of this.lines) { let o = l.parent; while (o && !this.gear.includes(o)) o = o.parent; if (o || (l.parent && GEAR.has(l.parent.name))) l.visible = shown && this.edges; } }
+  showGear(shown: boolean) { this.gearShown = shown; for (const g of this.gear) g.visible = shown;
+    // the edges belong to a mesh beside them, and are hidden with it
+    for (const l of this.lines) l.visible = this.edges && (l.userData.of as THREE.Mesh).visible;
+  }
 
   private frame = (time: number) => {
     if (this.stopped) return;

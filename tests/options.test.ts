@@ -71,3 +71,11 @@ test("a preset from before items has a number for them", () => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "agine-")));
   try { const p = new Presets(home); p.seed(); expect(p.list()[0]!.approved).toMatchObject({ budget: 5000, itemBudget: 800 }); } finally { rmSync(home, { recursive: true }); }
 });
+
+test("each step of the slider changes the number, so the arrow keys never get stuck", () => {
+  for (const body of [undefined, "item"]) {
+    let n = fromSlider(0, body), steps = 0;
+    while (n < fromSlider(100, body)) { const more = fromSlider(Math.round(toSlider(n, body)) + 1, body); expect(more).toBeGreaterThan(n); n = more; expect(++steps).toBeLessThan(110); }
+    while (n > fromSlider(0, body)) { const less = fromSlider(Math.round(toSlider(n, body)) - 1, body); expect(less).toBeLessThan(n); n = less; }
+  }
+});

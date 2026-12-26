@@ -13,8 +13,8 @@ def item(m):
 '''
 POTION = HEAD + '''META = {"name": "Potion", "tags": ["potion"], "kind": "item", "held": True}
 def item(m):
-    m.loft([(-.06, .03, .03), (-.02, .06, .06), (.03, .05, .05), (.06, .02, .02)], "cloth_red", "item", sides=8)
-    m.loft([(.05, .022, .022), (.10, .022, .022)], "wood", "item", sides=6)
+    m.loft([(-.06, .04, .04), (.03, .04, .04), (.10, .09, .09), (.18, .08, .08), (.23, .03, .03)], "cloth_red", "item", sides=8)
+    m.loft([(.22, .032, .032), (.30, .032, .032)], "wood", "item", sides=6)
 '''
 CHEST = HEAD + '''META = {"name": "Chest", "tags": ["chest"], "kind": "item", "held": False}
 def item(m):
@@ -86,6 +86,15 @@ class ItemTest(JobCase):
         self.assertIn("grip", self.failed(SHIELD + shift.format("0, .12, 0")))
         self.assertIn("grip", self.failed(SHIELD + shift.format("0, -.2, 0")))
         self.assertIn("grip", self.failed(POTION.replace('"held": True', '"held": True, "x": 1') + '    m.block((.4, .4, .4), "wood", "item")\n'))
+
+    def test_a_small_thing_may_not_vanish_in_the_fist(self):
+        small = HEAD + '''META = {"name": "Potion", "tags": ["potion"], "kind": "item", "held": True}
+def item(m):
+    m.loft([(-.058, .022, .022), (-.033, .045, .045), (.010, .048, .048), (.045, .030, .030), (.080, .018, .018)], "cloth_red", "item", sides=10)
+    m.loft([(.078, .016, .016), (.120, .019, .019)], "wood", "item", sides=6)
+'''
+        self.assertRegex(self.failed(small)["visible"], "of it is hidden in the hand.*larger")
+        self.assertEqual(self.failed(POTION), {})
 
     def test_a_huge_sword_is_only_a_warning(self):
         long = SWORD + "\ndraw = item\ndef item(m):\n    draw(m)\n    m.points = [p * 1.0 if p.z < .12 else T(0, 0, (p.z - .12) * 2.3) @ p for p in m.points]\n"

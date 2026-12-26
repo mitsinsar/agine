@@ -28,7 +28,7 @@ A person here is about 1.8 to 2 m tall, and a closed hand is about .09 wide.
 - The side that strikes first faces -Y: a sword's cutting edge, the blade of an axe, the point of a pick. So a sword is wide along Y and thin along X.
 - Bow: held at the origin, limbs up and down, .9 to 1.1 long in total. The string side is +Y, about .15 from the grip. No arrow.
 - Shield: the origin is the middle of the left forearm behind it. The face looks to -Y. Everything stays at y <= -.12, except for a strap at the origin's height that reaches in to y = -.05 to touch the arm. .4 to .9 across.
-- Held item: the hand closes around the origin, where the item is at most .07 from middle to surface. Something bigger needs a neck, a handle or a ring there.
+- Held item: the hand closes around the origin, where the item is at most .05 from middle to surface. The fist hides everything from z = -.05 to .05, so put what makes it recognizable above that: hold a bottle at its narrow foot, a torch at its handle, a key at its ring. Draw small things two or three times larger than life, .25 to .45 long in total. Real sizes vanish in the hand and cannot be read in a game.
 - Item that stands: on z = 0, with its middle at x = 0, y = 0.
 
 ## Shapes
@@ -48,6 +48,7 @@ The style was written with characters in mind. Take from it the shapes, the thic
 ## What gets checked
 
 - Every shape must overlap the rest. Sink shapes about 1 cm into each other; gaps look broken.
+- At least 60% of a held item sticks out of the hand.
 - The hand, both hands or the arm find it where they expect it, or it stands on the floor in the middle.
 - The longest side: weapon .15 to 2.2, shield .2 to 1.4, item .03 to 3.
 - Colors come from the palette.
