@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import type { BuildOptions } from "../src/blender.ts";
 import { ClaudeError, type ClaudeOptions } from "../src/claude.ts";
+import type { Trouble } from "../src/setup.ts";
 import { ENGINES } from "../src/export.ts";
 import { check } from "../src/mcp-schema.ts";
 import { OPTIONS_FOR } from "../src/options.ts";
@@ -30,7 +31,7 @@ function glb(parts: Record<string, string[]>) {
   return Buffer.concat([head, json, next, bin]);
 }
 
-let home: string, project: string, app: App, problems: string[], asked: ClaudeOptions[], children: ChildProcess[];
+let home: string, project: string, app: App, problems: Trouble[], asked: ClaudeOptions[], children: ChildProcess[];
 async function claude(o: ClaudeOptions) {
   asked.push(o);
   o.signal!.throwIfAborted();
@@ -271,7 +272,7 @@ test("mistakes are explained in words", async () => {
     const r = await c.call(tool, args);
     expect(r.failed, `${tool} ${JSON.stringify(args)}: ${r.text}`).toBe(true); expect(r.text).toMatch(why); expect(r.text.length).toBeLessThan(300);
   }
-  problems.push("Blender is missing.");
+  problems.push({ what: "blender", state: "missing", message: "Blender is missing." });
   expect(await c.call("create_model", { preset: "xyz", kind: "humanoid", description: "y" })).toMatchObject({ failed: true, text: "Blender is missing." });
   expect((await state()).jobs).toEqual([]);
 });
@@ -307,4 +308,14 @@ test("a schema check names the place of the mistake", () => {
   expect(check(s, { a: [{ b: 1.5 }] })).toBeUndefined();
   expect(check(s, { a: [{ b: 3 }] })).toBe('"a[0].b" must be from 1 to 2.'); expect(check(s, { a: [{}, {}] })).toMatch(/at most 1/); expect(check(s, [])).toBe("The input must be an object, not array.");
   expect(check(s, { constructor: 1 })).toMatch(/no "constructor"/);
+});
+
+test("an agent can ask for a careful model, and gets a quick one otherwise", async () => {
+  const c = connect();
+  expect((await c.call("create_model", { preset: "xyz", kind: "humanoid", description: "an old smith", pace: "sloppy" })).failed).toBe(true);
+  for (const [pace, variation] of [[undefined, 1], ["careful", 2]] as const) {
+    const r = await c.call("create_model", { preset: "xyz", kind: "humanoid", description: "an old smith", variation, ...(pace ? { pace } : {}) });
+    expect(r.failed, r.text).toBe(false);
+    expect(JSON.parse(readFileSync(join(home, "jobs", r.data.job, "job.json"), "utf8")).pace).toBe(pace ?? "quick");
+  }
 });

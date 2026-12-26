@@ -7,7 +7,7 @@ import { withGear, type Gear } from "./gear.ts";
 import type { Library, Model } from "./library.ts";
 import type { LiveView } from "./live.ts";
 import { presetSources } from "./preset-build.ts";
-import { isItemKind, isWorldKind, type Options, type PresetOptions } from "./options.ts";
+import { isItemKind, isWorldKind, type Options, type PresetOptions, type Pace } from "./options.ts";
 import type { Phase } from "./phases.ts";
 import { slugOf, type Presets } from "./presets.ts";
 
@@ -67,7 +67,7 @@ export class Queue {
   /** Why nothing is running although jobs are waiting. */
   get held() { return [...this.jobs.values()].find((j) => j.status === "paused")?.message; }
 
-  create(o: { preset: string; description: string; images?: Image[]; body?: string; triangles?: number; options?: Options; requestId?: string }) {
+  create(o: { preset: string; description: string; images?: Image[]; body?: string; triangles?: number; options?: Options; pace?: Pace; requestId?: string }) {
     const p = this.presets.latest(o.preset), presetDir = this.presets.dir(p.slug, p.version);
     checkBody(o.body, bodiesOf(presetDir));
     return this.repeated(o.requestId) ?? this.add(createJob({ ...o, home: this.home, presetDir }));

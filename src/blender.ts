@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Colors } from "./colors.ts";
 import { remove } from "./files.ts";
+import { appOf, blenderPath } from "./find.ts";
 import { KIT, ROOT, WINDOWS } from "./paths.ts";
 import { runProcess } from "./process.ts";
 import { helper, sandboxArgs } from "./windows/helper.ts";
@@ -20,8 +21,6 @@ export type BuildError = { type: string; message: string; line?: number };
 export type BuildResult = { ok: true; dir: string; report: Report } | { ok: false; error: BuildError };
 export type BuildOptions = { jobDir: string; outDir: string; presetDir: string; /** Builds <jobDir>/item.py: a weapon, shield or item on its own. */ item?: boolean; /** Painted over the preset's colors. */ colors?: Colors; /** Takes <jobDir>/character.blend as it is instead of building it again. */ finished?: boolean; signal?: AbortSignal; timeoutMs?: number };
 
-// the program itself, not the Homebrew wrapper script, so the sandbox can forbid starting anything else
-export const BLENDER = WINDOWS ? join(process.env.ProgramFiles ?? "C:\\Program Files", "Blender Foundation", "Blender 5.2", "blender.exe") : "/Applications/Blender.app/Contents/MacOS/Blender";
 const MARK = "AGINE_ERROR ";
 
 /** What Claude writes. In a finished version both are kept as character.py, so every version has the same files. */
@@ -54,13 +53,6 @@ export function exportFiles(versionDir: string, out: string, engine: string) {
   return blender("export", ["--disable-autoexec", "-P", join(kit, "export.py"), "--", join(versionDir, "character.blend"), out, engine], out, versionDir, kit, {});
 }
 
-/** Says what to do when Blender, or what keeps it locked in, is not there. Call it before spending anything on a job. */
-export function requireBlender() {
-  if (!existsSync(program())) throw new Error(`Blender was not found at ${program()}. Install Blender 5.2 from blender.org, or set AGINE_BLENDER to where it is.`);
-  if (WINDOWS) helper();
-}
-const program = () => process.env.AGINE_BLENDER ?? BLENDER;
-
 function parse(text: string): BuildError | undefined {
   try {
     const e = JSON.parse(text);
@@ -76,7 +68,7 @@ const plainEnv = () => Object.fromEntries(KEPT.flatMap((k) => process.env[k] ===
 /** What starts Blender locked in: sandbox-exec with sandbox.sb on macOS, and an AppContainer on Windows, which is equally strict for every step. */
 function sandbox(step: string, file: string, out: string, preset: string, kit: string): [string, string[]] {
   if (WINDOWS) return [helper(), sandboxArgs([dirname(file), kit, preset], out, [file])];
-  const params = { STEP: step, BLENDER: file, HOME: realpathSync(homedir()), JOB: out, KIT: kit, PRESET: preset };
+  const params = { STEP: step, BLENDER: file, APP: appOf(file) ?? file, HOME: realpathSync(homedir()), JOB: out, KIT: kit, PRESET: preset };
   return ["/usr/bin/sandbox-exec", [...Object.entries(params).flatMap(([k, v]) => ["-D", `${k}=${v}`]), "-f", join(ROOT, "src/sandbox.sb"), file]];
 }
 
@@ -85,7 +77,7 @@ export async function blender(step: string, args: string[], out: string, preset:
   let line: string | undefined;
   const temp = join(out, ".tmp"), timeoutMs = o.timeoutMs ?? (process.env.GALLIUM_DRIVER ? 600_000 : 120_000);        // without a graphics card, drawing takes long
   mkdirSync(temp, { recursive: true });
-  const file = realpathSync(program());
+  const file = realpathSync(await blenderPath());
   const [start, first] = sandbox(step, file, out, preset, kit), env = { ...plainEnv(), ...(WINDOWS ? { TEMP: temp, TMP: temp, BLENDER_USER_RESOURCES: temp } : { TMPDIR: temp }) };
   try {
     const r = await runProcess(start, [...first, "-b", "--factory-startup", ...args], { cwd: out, env, timeoutMs, signal: o.signal, onLine: (l) => { if (l.startsWith(MARK)) line ??= l; } });

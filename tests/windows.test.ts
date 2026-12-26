@@ -4,9 +4,9 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync,
 import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { BLENDER, blender, buildAndInspect } from "../src/blender.ts";
+import { blender, buildAndInspect } from "../src/blender.ts";
 import { move } from "../src/files.ts";
-import { claudeCommand } from "../src/find-claude.ts";
+import { blenderPath, claudeCommand, findBlender, signInCommand } from "../src/find.ts";
 import { KIT, ROOT, WINDOWS } from "../src/paths.ts";
 import { runProcess } from "../src/process.ts";
 import { moveToTrash } from "../src/system.ts";
@@ -35,6 +35,21 @@ test("Claude Code is found the way each installer leaves it", () => {
   vi.stubEnv("AGINE_CLAUDE", join(own, "other.exe"));
   expect(claudeCommand(true)).toEqual([join(own, "other.exe"), []]);
   expect(claudeCommand(false)).toEqual([join(own, "other.exe"), []]);
+});
+
+test("signing in is written for PowerShell", () => {
+  vi.stubEnv("AGINE_CLAUDE", join(folder("O'Brien"), "claude.exe")); vi.stubEnv("PATH", "");
+  expect(signInCommand(true)).toBe(`& '${join(dir, "O''Brien", "claude.exe")}' auth login`);
+});
+
+test("the newest Blender that an installer put on Windows is taken, and an old one is said to be so", async () => {
+  vi.stubEnv("AGINE_BLENDER", undefined); vi.stubEnv("ProgramFiles", dir);
+  expect(await findBlender(true)).toEqual({});
+  const add = (name: string) => { const at = join(folder(`Blender Foundation/${name}`), "blender.exe"); writeFileSync(at, ""); return at; };
+  const old = add("Blender 4.5"); folder("Blender Foundation/Blender 9.9");                 // left empty by an uninstaller
+  expect(await findBlender(true)).toEqual({ path: old, version: "4.5", old: true });
+  add("Blender 5.2"); const newest = add("Blender 5.10");
+  expect(await findBlender(true)).toEqual({ path: newest, version: "5.10", old: false });
 });
 
 test("a file that is held for a moment is moved a little later, only on Windows", () => {
@@ -67,7 +82,7 @@ test.runIf(WINDOWS)("generated code cannot get out of the sandbox, and each atte
   try {
     const plainOut = prepare("plain", kitCopy);
     prepare("boxed", join(KIT, "demos.py"));
-    const plain = await runProcess(process.env.AGINE_BLENDER ?? BLENDER, ["-b", "--factory-startup", "-P", join(KIT, "build.py"), "--", plainOut, xyz], { cwd: plainOut, timeoutMs: 60_000 });
+    const plain = await runProcess(await blenderPath(), ["-b", "--factory-startup", "-P", join(KIT, "build.py"), "--", plainOut, xyz], { cwd: plainOut, timeoutMs: 60_000 });
     const open = results(JSON.parse(plain.stdout.split("\n").find((l) => l.startsWith("AGINE_ERROR "))!.slice(12)).message);
     if (!process.env.CI) delete open.clipboard;                                           // there may be nothing on it
     expect(new Set(Object.values(open)), JSON.stringify(open)).toEqual(new Set(["worked"]));
@@ -80,7 +95,7 @@ test.runIf(WINDOWS)("generated code cannot get out of the sandbox, and each atte
 }, drawing(120_000));
 
 test.runIf(WINDOWS)("several sandboxes can start at the same moment, also the very first time", async () => {
-  const name = `Agine.Test.${process.pid}.${Date.now()}`, program = process.env.AGINE_BLENDER ?? BLENDER, kit = folder("kit");
+  const name = `Agine.Test.${process.pid}.${Date.now()}`, program = await blenderPath(), kit = folder("kit");
   const runs = await Promise.all([1, 2, 3, 4].map((n) => {
     const out = folder(`out${n}`), [run, ...rest] = sandboxArgs([dirname(program), kit], out, [program, "-b", "--version"]);
     return runProcess(helper(), [run!, "--container", name, ...rest], { cwd: out, timeoutMs: 40_000 });
@@ -100,7 +115,7 @@ test.runIf(WINDOWS)("a link in the job folder stops the next step before it gets
 
 test.runIf(WINDOWS)("Blender ends when Agine is gone, however it went", async () => {
   const out = folder("out"), agine = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"]), script = join(ROOT, "tests/fakes/endless.py");
-  const args = sandboxArgs([KIT, join(ROOT, "tests/fakes")], out, [process.env.AGINE_BLENDER ?? BLENDER, "-b", "--factory-startup", "-P", script, "--", out]);
+  const args = sandboxArgs([KIT, join(ROOT, "tests/fakes")], out, [await blenderPath(), "-b", "--factory-startup", "-P", script, "--", out]);
   args[2] = String(agine.pid);
   let started = false;
   const r = await runProcess(helper(), args, { cwd: out, timeoutMs: 40_000, onLine: (l) => { if (l.startsWith("ENDLESS")) { started = true; agine.kill(); } } });

@@ -7,14 +7,15 @@ import type { Model, Version } from "./library.ts";
 import { address, AppError, get, post, request } from "./mcp-app.ts";
 import { readImages } from "./mcp-images.ts";
 import type { Schema } from "./mcp-schema.ts";
-import { clampTriangles, isItemKind, isWorldKind, kindOf, MOTION, OPTIONS_FOR, usualTriangles, WORDS } from "./options.ts";
+import { clampTriangles, isItemKind, isWorldKind, kindOf, MOTION, OPTIONS_FOR, usualTriangles, WORDS, PACES, USUAL_PACE } from "./options.ts";
 import type { Preset } from "./presets.ts";
+import type { Trouble } from "./setup.ts";
 
 export { AppError };
 export type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
 type Context = { signal: AbortSignal; progress: (now: number, total: number, message: string) => void };
 type Job = JobState & { step?: string };
-type State = { models: Model[]; jobs: Job[]; held?: string; presets: Preset[]; problems: string[] };
+type State = { models: Model[]; jobs: Job[]; held?: string; presets: Preset[]; problems: Trouble[] };
 export type Tool = {
   name: string; title: string; description: string; inputSchema: Schema;
   annotations: { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean };
@@ -213,7 +214,7 @@ export const TOOLS: Tool[] = [
     inputSchema: obj({}),
     async run(_, c) {
       const s = await state(c);
-      return say(s.problems.length ? `Nothing new can be made until the user fixes this: ${s.problems.join(" ")}` : "Use a preset's id for create_model. Models of one game should share a preset.", {
+      return say(s.problems.length ? `Nothing new can be made until the user fixes this: ${s.problems.map((p) => p.message).join(" ")}` : "Use a preset's id for create_model. Models of one game should share a preset.", {
         presets: s.presets.map((p) => p.approved ? {
           id: p.slug, name: p.name, ...(p.approved.description ? { description: clip(p.approved.description) } : {}), rules: p.approved.rules.map((r) => clip(r)), palette: p.approved.palette,
           kinds: KINDS.filter((k) => isItemKind(k) || p.approved!.bodies.includes(k)), usual_triangles: { characters: p.approved.budget, items: p.approved.itemBudget, ...Object.fromEntries(KINDS.filter(isWorldKind).map((k) => [k, usualTriangles(k, p.approved!)])) }, ...(p.draft ? { note: "A changed draft waits for the owner's approval." } : {}),
@@ -228,10 +229,10 @@ export const TOOLS: Tool[] = [
     inputSchema: obj({
       preset: text("The preset's id, from list_presets.", 60), kind: { type: "string", enum: KINDS, description: "What to make. list_presets tells which kinds a preset can make. Things that are held are a weapon, shield or item; what stands on the floor is a prop." },
       description: text("What it looks like: shape, clothes, what it holds, mood. Only the model itself, no scene. Example: a round old innkeeper with a white mustache, apron and wooden club."),
-      triangles, options, images, variation: { type: "integer", minimum: 1, maximum: 99, default: 1, description: "The same words twice give the same job. For another model from exactly the same words, use 2, 3 and so on." },
+      triangles, options, pace: { type: "string", enum: PACES, default: USUAL_PACE, description: "quick is good for most models. careful thinks longer and polishes more: about twice the time and twice as much of the owner's Claude plan. Use it only when the owner asks for it or the model matters most." }, images, variation: { type: "integer", minimum: 1, maximum: 99, default: 1, description: "The same words twice give the same job. For another model from exactly the same words, use 2, 3 and so on." },
     }, ["preset", "kind", "description"]),
     async run(a, c) {
-      const body = { preset: a.preset, body: a.kind, description: a.description, images: readImages(a.images ?? []), ...(a.triangles ? { triangles: a.triangles } : {}), ...(a.options ? { options: a.options } : {}) };
+      const body = { preset: a.preset, body: a.kind, description: a.description, images: readImages(a.images ?? []), ...(a.triangles ? { triangles: a.triangles } : {}), ...(a.options ? { options: a.options } : {}), ...(a.pace ? { pace: a.pace } : {}) };
       return start("/api/jobs", body, requestId("create", body, a.variation ?? 1), c);
     },
   },
@@ -246,7 +247,7 @@ export const TOOLS: Tool[] = [
     description: "Lists all jobs that are waiting, running, paused or failed, also those the owner started. Use it when you lost a job's id or something does not start.",
     inputSchema: obj({}),
     async run(_, c) {
-      const s = await state(c), trouble = [s.held && `Jobs that need Claude are on hold: ${s.held}`, ...s.problems].filter(Boolean).join(" ");
+      const s = await state(c), trouble = [s.held && `Jobs that need Claude are on hold: ${s.held}`, ...s.problems.map((p) => p.message)].filter(Boolean).join(" ");
       return s.jobs.length ? say(`${s.jobs.length} unfinished, the oldest first. ${trouble}`.trim(), s.jobs.map(jobOf)) : say(`No unfinished jobs. ${trouble}`.trim());
     },
   },

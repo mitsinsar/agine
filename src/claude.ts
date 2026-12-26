@@ -1,7 +1,8 @@
 import { draftReader, type OnDraft, type StreamEvent } from "./draft.ts";
+import { claudeCommand, signInCommand } from "./find.ts";
 import type { Work } from "./phases.ts";
-import { claudeCommand } from "./find-claude.ts";
 import { runProcess, type Finished } from "./process.ts";
+import { CLAUDE_MISSING } from "./setup.ts";
 
 export type ClaudeProblem = "missing" | "signed_out" | "usage_limit" | "no_session" | "failed";
 export class ClaudeError extends Error {
@@ -9,6 +10,8 @@ export class ClaudeError extends Error {
   constructor(problem: ClaudeProblem, message: string) { super(message); this.problem = problem; }
 }
 export type ClaudeOptions = { cwd: string; prompt: string; sessionId?: string; signal?: AbortSignal; quietMs?: number;
+  /** How much it thinks. Normally what the owner has set in Claude Code. */
+  effort?: "low";
   /** What kind of work goes on, told when it changes. Never Claude's own words. */
   onWork?: (work: Work) => void; thoughtMs?: number;
   /** Called before a turn is started again, to put half-made edits back. */
@@ -43,6 +46,7 @@ export async function runClaude(o: ClaudeOptions): Promise<ClaudeAnswer> {
 async function turn(o: ClaudeOptions): Promise<ClaudeAnswer | undefined> {
   const args = ["-p", "--restricted", "--strict-mcp-config", "--tools", "Read,Write,Edit", "--permission-mode", "acceptEdits",
     "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--model", process.env.AGINE_MODEL ?? "opus"];
+  if (o.effort) args.push("--effort", o.effort);
   if (o.sessionId) args.push("--resume", o.sessionId);
   let result: Event | undefined, error: string | undefined, told: Work | undefined, thinks: number | undefined;
   const tell = (work?: Work) => { if (work && work !== told) o.onWork?.(told = work); };
@@ -66,7 +70,7 @@ async function turn(o: ClaudeOptions): Promise<ClaudeAnswer | undefined> {
     done = await runProcess(program, [...first, ...args], { cwd: o.cwd, input: o.prompt, signal: o.signal, quietMs: o.quietMs ?? QUIET_MS, onLine });
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") {
-      throw new ClaudeError("missing", "Claude Code is not installed, or not on your PATH. Install it, then try again.");
+      throw new ClaudeError("missing", CLAUDE_MISSING);
     }
     throw e;
   }
@@ -78,7 +82,7 @@ async function turn(o: ClaudeOptions): Promise<ClaudeAnswer | undefined> {
 // Markers from code.claude.com/docs/en/errors.md and the SDK's assistant message errors.
 function explain(error: string | undefined, text: string) {
   if (error === "authentication_failed" || /run \/login|failed to authenticate/i.test(text)) {
-    return new ClaudeError("signed_out", "Claude Code is not signed in. Run `claude` in a terminal, sign in, then try again.");
+    return new ClaudeError("signed_out", `Claude Code is not signed in. Run \`${signInCommand()}\` in a terminal, then try again.`);
   }
   if (error === "rate_limit" || /hit your .*limit|usage limit/i.test(text)) {
     return new ClaudeError("usage_limit", `Your Claude usage limit is reached. ${text}`.trim());

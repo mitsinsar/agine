@@ -5,9 +5,10 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import type { ClaudeOptions } from "../src/claude.ts";
 import { startServer, type App } from "../src/server.ts";
+import type { Trouble } from "../src/setup.ts";
 import { fakeBuild, fakePresetBuild } from "./helpers.ts";
 
-let home: string, app: App, problems: string[], shown: string[], prompts: string[], hangAfterBuild = false;
+let home: string, app: App, problems: Trouble[], shown: string[], prompts: string[], hangAfterBuild = false;
 const PNG = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.alloc(20)]).toString("base64");
 const HALF = 'META = {}\nBUILD = {"leg": .6, "shoulder_x": .28, "torso": .44, "arm": .56, "hip_x": .11}\ndef body(m, b):\n    m.block((.1, .1, .1), "steel", "chest")\n    m.blo';
 async function claude(o: ClaudeOptions) {
@@ -144,12 +145,22 @@ test("mistakes are explained", async () => {
 });
 
 test("setup problems are shown and stop new jobs before they start", async () => {
-  problems = ["Claude Code is not signed in."];
+  problems = [{ what: "claude", state: "signed_out", message: "Claude Code is not signed in." }];
   expect((await state()).problems).toEqual(problems);
   const r = await call("POST", "/api/jobs", { preset: "xyz", description: "x" });
   expect(r).toMatchObject({ status: 409 });
   expect(r.text).toContain("not signed in");
   expect((await state()).jobs).toEqual([]);
+});
+
+test("without Claude, work that only needs Blender still goes on", async () => {
+  const m = await made(), at = `/api/models/${m.id}/versions/1`;
+  problems = [{ what: "claude", state: "missing", message: "Claude Code was not found." }];
+  expect((await call("POST", `/api/models/${m.id}/change`, { version: 1, request: "longer beard" })).status).toBe(409);
+  expect((await call("POST", `${at}/export`, { engine: "godot" })).status).toBe(200);
+  expect((await call("POST", `/api/models/${m.id}/gear`, { version: 1, weapon: "nope" })).status).not.toBe(409);
+  problems = [{ what: "blender", state: "missing", message: "Blender is missing." }];
+  for (const [path, body] of [["/export", { engine: "godot" }], ["/colors", { colors: {} }]] as const) expect((await call("POST", at + path, body)).status).toBe(409);
 });
 
 test("cancel ends a job", async () => {
@@ -226,7 +237,7 @@ test("a preset draft can be discarded, and problems are explained", async () => 
   expect((await call("POST", "/api/presets/dark-sea/discard", {})).status).toBe(200);
   expect((await state()).presets).toHaveLength(1);
   expect((await call("POST", "/api/presets/nope/approve", {})).status).toBe(404);
-  problems.push("Blender is missing.");
+  problems.push({ what: "blender", state: "missing", message: "Blender is missing." });
   expect((await call("POST", "/api/presets", { name: "A", description: "x" })).status).toBe(409);
 });
 
@@ -257,4 +268,11 @@ test("items and gear through the web address", async () => {
   expect((await call("POST", "/api/jobs", { preset: "xyz", description: "a snake", body: "snake" })).status).toBe(400);
   expect((await call("POST", "/api/jobs", { preset: "xyz", description: "a sword", body: "weapon", triangles: 200, options: { weapon: "heavy" } })).json()).toMatchObject({ body: "weapon", triangles: 200 });
   expect((await call("POST", "/api/models/nobody/gear", { version: 1, weapon: "none" })).status).toBe(404);
+});
+
+test("a new model is made quickly unless the owner wants it careful", async () => {
+  const pace = async (more: object) => { const r = await call("POST", "/api/jobs", { preset: "xyz", description: "a smith", ...more }); return r.status === 200 ? r.json().pace : r.text; };
+  expect(await pace({})).toBe("quick");
+  expect(await pace({ pace: "careful" })).toBe("careful");
+  expect(await pace({ pace: "sloppy" })).toMatch(/Choose quick or careful/);
 });

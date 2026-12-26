@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import type { Pace } from "../src/options.ts";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
@@ -25,7 +26,7 @@ type Turn = boolean | Error | ((o: ClaudeOptions) => void | Promise<void>);
 function setup(turns: Turn[], builds: BuildResult[], more = {}) {
   const prompts: ClaudeOptions[] = [], built: BuildOptions[] = [];
   const steps: string[] = [];
-  const job = (extra: { description?: string; signal?: AbortSignal } = {}) => runJob(
+  const job = (extra: { description?: string; signal?: AbortSignal; pace?: Pace } = {}) => runJob(
     { description: "an old blacksmith", presetDir, home, onStep: (s) => steps.push(s), ...extra },
     {
       claude: async (o) => {
@@ -362,4 +363,31 @@ test("when Claude's connection breaks, the turn starts over from the same file, 
   }], [built()]);
   await t.job();
   expect(seen).toEqual(["# version 1", "# version 1"]);
+});
+
+test("a quick job thinks less, and leaves a build that passed alone unless something is clearly wrong", async () => {
+  const t = setup([true, true, false], [built("a"), built()]);
+  const s = await t.job({ pace: "quick" });
+  expect(saved(s.id).pace).toBe("quick");
+  expect(t.prompts.map((p) => p.effort)).toEqual(["low", "low", "low"]);
+  expect(t.prompts[1]!.prompt).not.toContain("good enough to keep");           // a check failed, so there is work to do
+  expect(t.prompts[2]!.prompt).toContain("good enough to keep");
+});
+
+test("a careful job, and one from before there was a choice, work as they always did", async () => {
+  for (const extra of [{ pace: "careful" as const }, {}]) {
+    const t = setup([true, false], [built()]);
+    await t.job(extra);
+    expect(t.prompts.map((p) => p.effort)).toEqual([undefined, undefined]);
+    expect(t.prompts[1]!.prompt).not.toContain("good enough to keep");
+  }
+});
+
+test("a quick job that was interrupted goes on as a quick job", async () => {
+  const start = createJob({ description: "an old blacksmith", presetDir, home, pace: "quick" }), efforts: unknown[] = [];
+  await continueJob({ ...start, status: "interrupted" }, { presetDir, home }, {
+    claude: async (o) => { efforts.push(o.effort); if (efforts.length === 1) writeFileSync(join(o.cwd, "character.py"), "# one"); return { sessionId: "s-1", text: "ok", costUsd: 1 }; },
+    build: async (o) => { mkdirSync(o.outDir, { recursive: true }); return built(); },
+  });
+  expect(efforts).toEqual(["low", "low"]);
 });

@@ -4,10 +4,11 @@ import type { JobState } from "../src/job.ts";
 import type { Model } from "../src/library.ts";
 import type { Phase } from "../src/phases.ts";
 import type { Preset } from "../src/presets.ts";
+import type { Trouble } from "../src/setup.ts";
 
 export type Job = JobState & { step?: Phase; stepSince?: number; began?: number; /** Goes up whenever a newer half-finished model can be shown. */ live?: number };
 export type State = {
-  models: Model[]; jobs: Job[]; held?: string; presets: Preset[]; engines: typeof ENGINES; settings: { engine: string }; problems: string[];
+  models: Model[]; jobs: Job[]; held?: string; presets: Preset[]; engines: typeof ENGINES; settings: { engine: string }; problems: Trouble[];
 };
 
 export async function send<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
@@ -40,6 +41,12 @@ export function useAppState() {
     addEventListener("focus", back);
     return () => { open = false; events.close(); removeEventListener("focus", back); };
   }, []);
+  const waiting = !!state?.problems.length;
+  useEffect(() => {                                    // nobody tells the server when a program was installed
+    if (!waiting) return;
+    const look = setInterval(() => { if (!document.hidden) void refreshNow(); }, 3000);
+    return () => clearInterval(look);
+  }, [waiting]);
   return { state, lost };
 }
 /** For changes the server does not announce, such as a new name. */
