@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
 import type { Model } from "../src/library.ts";
 import type { State } from "./api.ts";
-import { JobStatus, jobPicture } from "./parts.tsx";
-import { BODIES, say, WEAPONS } from "./words.ts";
+import { count, Facet, JobStatus, jobPicture } from "./parts.tsx";
+import { KIND_NAMES, say, WEAPONS } from "./words.ts";
 
+const PLURAL: Record<string, string> = { humanoid: "Characters", quadruped: "Animals", weapon: "Weapons", shield: "Shields", item: "Items" };
 const plain = (s: string) => s.replaceAll("ı", "i").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
 export function matches(m: Pick<Model, "name" | "description" | "tags">, search: string) {
   const text = plain([m.name, m.description, ...m.tags].join(" "));
@@ -21,25 +22,28 @@ export function LibraryPage({ state }: { state: State }) {
   const active = Object.values(filter).some(Boolean), all = jobs.filter((j) => j.kind === "create").reverse(), changing = new Map(jobs.map((j) => [j.modelId, j.status]));
   // a job has no name, tags or weapon yet, so only the search, the preset and a chosen body can match it
   const making = all.filter((j) => matches({ name: "", description: j.description, tags: [] }, filter.search) && (!filter.preset || j.preset === filter.preset) && (!filter.body || j.body === filter.body) && !filter.weapon);
-  const pick = (name: "preset" | "body" | "weapon", label: string, options: [string, string][]) => (
+  const pick = (name: "preset" | "weapon", label: string, options: [string, string][]) => (
     <label>{label} <select value={filter[name]} onChange={(e) => set({ [name]: e.target.value })}><option value="">All</option>{options.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
   );
-  const used = (key: "body" | "weapon", words: Record<string, string>) => [...new Set(models.map((m) => m[key]))].filter(Boolean).map((v): [string, string] => [v, say(words, v)]);
+  const attacks = [...new Set(models.map((m) => m.weapon))].filter(Boolean).map((v): [string, string] => [v, say(WEAPONS, v)]);
+  const kinds = Object.keys(KIND_NAMES).filter((k) => models.some((m) => m.body === k) || k === filter.body), many = (k: string) => models.filter((m) => !k || m.body === k).length;
 
   if (!models.length && !all.length) return (
     <section className="empty">
       <h1>Your library is empty</h1>
-      <p>Describe a character, add reference images, or both. It takes a few minutes, and arrives ready to walk, run and attack.</p>
+      <p>Describe a character, a weapon or an item, add reference images, or both. It takes a few minutes. Characters arrive ready to walk, run and attack.</p>
       <a className="button main" href="#/new">Make the first model</a>
     </section>
   );
   return (
     <>
       <form className="filters" role="search" onSubmit={(e) => e.preventDefault()}>
+        {kinds.length > 1 && <fieldset className="kinds"><legend className="hidden">Kind</legend>
+          {["", ...kinds].map((k) => <label key={k}><input type="radio" name="kind" checked={filter.body === k} onChange={() => set({ body: k })} /><span>{k ? PLURAL[k] : "All"} <small>{many(k)}</small></span></label>)}
+        </fieldset>}
         <input type="search" aria-label="Search by name, description or tag" placeholder="Search by name, description or tag" value={filter.search} onChange={(e) => set({ search: e.target.value })} />
-        {pick("preset", "Preset", presets.map((p) => [p.slug, p.name]))}
-        {pick("body", "Body", used("body", BODIES))}
-        {pick("weapon", "Weapon", used("weapon", WEAPONS))}
+        {presets.length > 1 && pick("preset", "Preset", presets.map((p) => [p.slug, p.name]))}
+        {attacks.length > 1 && pick("weapon", "Attack", attacks)}
       </form>
       <ul className="grid">
         {making.map((j) => (
@@ -55,7 +59,8 @@ export function LibraryPage({ state }: { state: State }) {
               <a href={`#/model/${m.id}`}>
                 <Picture src={`/files/models/${m.id}/${m.current}/thumb.png`} />
                 <strong>{m.name}</strong>
-                <span className="hint">{presets.find((p) => p.slug === m.preset)?.name ?? m.preset}, {say(m.weapon ? WEAPONS : BODIES, m.weapon || m.body).toLowerCase()}</span>
+                <span className="hint">{presets.find((p) => p.slug === m.preset)?.name ?? m.preset}, {say(KIND_NAMES, m.body).toLowerCase()}</span>
+                <span className="count-line"><Facet />{count(v.triangles)}</span>
                 <span className="badges">
                   {changing.has(m.id) && <span className="badge">{changing.get(m.id) === "running" ? "Changing" : changing.get(m.id) === "queued" ? "Change waiting" : "Change stopped"}</span>}
                   {v.status === "draft" && <span className="badge">Draft</span>}

@@ -74,7 +74,7 @@ export function NewPresetPage() {
           <Movement value={options.motion} onChange={(motion) => setOptions({ ...options, motion })} />
         </details>
         {error && <p className="problem" role="alert">{error}</p>}
-        <div className="row"><button className="main" disabled={busy || !name.trim() || (!description.trim() && !images.length)}>{busy ? "Starting" : "Create"}</button>
+        <div className="row act"><button className="main" disabled={busy || !name.trim() || (!description.trim() && !images.length)}>{busy ? "Starting" : "Create"}</button>
           <span className="hint">You get two sample characters to judge the style by, and approve it when you like it.</span></div>
       </div>
       <Demo body={shown} triangles={shown === "item" ? itemTriangles : triangles} palette={Object.fromEntries(colors.map((c) => [c.name, c.value.replace("#", "")]))} />

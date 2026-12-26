@@ -41,6 +41,10 @@ export function Images({ images, onChange }: { images: string[]; onChange: (imag
     </div>
   );
 }
+/** The mark beside every number of triangles. */
+export const Facet = () => <svg className="facet" viewBox="0 0 12 11" aria-hidden><path d="M6 0 0 11h6z" /><path d="M6 0v11h6z" /></svg>;
+export const count = (n: number) => n.toLocaleString("en");
+
 export const plainImages = (images: string[]) => images.map((i) => i.slice(i.indexOf(",") + 1));
 
 export function Confirm({ title, children, action, onDo, onClose }: { title: string; children: ReactNode; action: string; onDo: () => Promise<unknown>; onClose: () => void }) {

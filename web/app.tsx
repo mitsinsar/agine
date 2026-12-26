@@ -2,6 +2,7 @@ import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { useAppState } from "./api.ts";
 import { LibraryPage } from "./library.tsx";
+import { Facet } from "./parts.tsx";
 import { ModelPage } from "./model.tsx";
 import { NewPage } from "./new.tsx";
 import { NewPresetPage, PresetPage, PresetsPage } from "./presets.tsx";
@@ -23,7 +24,7 @@ function App() {
   return (
     <>
       <header>
-        <a className="brand" href="#/">Agine</a>
+        <a className="brand" href="#/"><Facet />Agine</a>
         <nav><a href="#/" aria-current={!page ? "page" : undefined}>Library</a><a href="#/presets" aria-current={page === "presets" ? "page" : undefined}>Presets</a></nav>
         <a className="button main" href="#/new">New model</a>
       </header>

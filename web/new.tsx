@@ -50,7 +50,7 @@ export function NewPage({ state }: { state: State }) {
           <ModelOptions body={body} options={fits} palette={palette} motion={chosen?.motion} onChange={(o) => setOptions({ ...Object.fromEntries(Object.entries(options).filter(([k]) => !can.includes(k as keyof Options))), ...o })} />
         </details>
         {error && <p className="problem" role="alert">{error}</p>}
-        <div className="row"><button className="main" disabled={busy || !preset || (!description.trim() && !images.length)}>{busy ? "Starting" : "Create"}</button>
+        <div className="row act"><button className="main" disabled={busy || !preset || (!description.trim() && !images.length)}>{busy ? "Starting" : "Create"}</button>
           <span className="hint">{waiting ? `Starts after ${waiting} other ${waiting === 1 ? "job" : "jobs"}.` : "It takes a few minutes. You can leave this page."}</span></div>
       </div>
       <Demo body={body} triangles={triangles} palette={palette} />

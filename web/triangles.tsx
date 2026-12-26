@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { matchColors, nearestDemo } from "../src/demos.ts";
 import { clampTriangles, fromSlider, isItemKind, LIMITS, toSlider } from "../src/options.ts";
+import { Facet } from "./parts.tsx";
 import { Viewer } from "./viewer.ts";
 
 const say = (n: number) => n.toLocaleString("en");
@@ -12,7 +13,7 @@ export function Triangles({ label = "Triangles", value, body, onChange }: { labe
   const settle = () => { if (typed !== undefined && typed.trim()) onChange(clampTriangles(Number(typed), body)); setTyped(undefined); };
   return (
     <div className="triangles">
-      <label htmlFor={id}>{label}</label>
+      <label htmlFor={id}><Facet />{label}</label>
       <input type="number" aria-label={`${label}, exact number`} min={low} max={high} value={typed ?? value} onChange={(e) => type(e.target.value)} onBlur={settle} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); settle(); } }} />
       <input id={id} type="range" min={0} max={100} step={1} value={toSlider(value, body)} aria-valuetext={`${say(value)} triangles`} onChange={(e) => { setTyped(undefined); onChange(fromSlider(Number(e.target.value), body)); }} />
       <span className="ends" aria-hidden><span>{say(low)}</span><span>{say(high)}</span></span>
