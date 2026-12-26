@@ -62,7 +62,7 @@ export function page({ palette: colors, rules, preset, code, knight }: Facts) {
 <a class="skip" href="#main">Skip to the content</a>
 <header>
   <a class="brand" href="#top">${logo}Agine</a>
-  <nav aria-label="Page"><a href="#try">Try it</a><a href="#how">How it works</a><a href="#run">Run it</a>${REPO ? `<a href="${safe(REPO)}">Code</a>` : ""}</nav>
+  <nav aria-label="Page"><a href="#try">Try it</a><a href="#how">How it works</a><a href="#run">Run it</a>${REPO ? `<a href="${safe(REPO)}">GitHub</a>` : ""}</nav>
 </header>
 <main id="main">
 
@@ -151,12 +151,13 @@ export function page({ palette: colors, rules, preset, code, knight }: Facts) {
   <canvas role="img" aria-label="The goblin scout runs"></canvas>
   <div class="spot">${picture("goblin")}</div>
   <div class="say"><h2 id="run-title">Run it on your Mac</h2>
-    <p>You need macOS, <a href="https://nodejs.org">Node</a> 22 or newer, <a href="https://www.blender.org">Blender</a> 5.2 and <a href="https://code.claude.com">Claude Code</a>, signed in.${REPO ? ` The code is <a href="${safe(REPO)}">here</a>.` : ""}</p>
+    <p>You need macOS, <a href="https://nodejs.org">Node</a> 22 or newer, <a href="https://www.blender.org">Blender</a> 5.2 and <a href="https://code.claude.com">Claude Code</a>, signed in.${REPO ? " Agine is open source, under the MIT license." : ""}</p>
     <div class="commands"><pre><code>${REPO ? `git clone ${safe(REPO)} agine\ncd agine\n` : ""}npm install\nnpm start</code></pre><button type="button" class="copy" hidden>Copy</button></div>
-    <p>${REPO ? "" : "The code is not public yet. With it, this is all it takes. "}The app opens at http://127.0.0.1:5275. Each model counts against your Claude usage.</p></div>
+    <p>${REPO ? "" : "The code is not public yet. With it, this is all it takes. "}The app opens at http://127.0.0.1:5275. Each model counts against your Claude usage.</p>${REPO ? `
+    <p><a class="button" href="${safe(REPO)}">View the code on GitHub</a></p>` : ""}</div>
 </section>
 </main>
-<footer><a class="brand" href="#top">${logo}Agine</a><p>Every figure on this page is a real model from the app.</p></footer>
+<footer><a class="brand" href="#top">${logo}Agine</a><p>Every figure on this page is a real model from the app.</p>${REPO ? `<a href="${safe(REPO)}">Agine on GitHub</a>` : ""}</footer>
 </body>
 </html>
 `;

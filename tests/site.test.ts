@@ -62,12 +62,12 @@ describe("the page", () => {
     for (const hex of ["#47705d", "#a94937"]) { expect(html).toContain(tones(hex)[0]); for (const t of tones(hex)) expect(contrast(t, "#ffffff")).toBeGreaterThanOrEqual(4.5); }
   });
   it("loads nothing from elsewhere", () => {
-    expect([...html.matchAll(/(?:src|href)="(https?:[^"]+)"/g)].map((m) => m[1]).filter((at) => at !== ADDRESS).sort()).toEqual(["https://code.claude.com", "https://nodejs.org", "https://www.blender.org"]);
+    expect([...html.matchAll(/(?:src|href)="(https?:[^"]+)"/g)].map((m) => m[1]).filter((at) => at !== ADDRESS && at !== REPO).sort()).toEqual(["https://code.claude.com", "https://nodejs.org", "https://www.blender.org"]);
     expect(html).not.toMatch(/(?:src|href)="\//);
     expect(readFileSync("site/style.css", "utf8")).not.toMatch(/url\("(?:https?:|\/)/);
   });
   it("does not claim that untested engines work", () => { expect(html).toContain("Not tried in Unity yet"); expect(html).toContain("Not tried in Unreal yet"); });
-  it("has no link to the code while there is no address", () => { if (!REPO) expect(html).not.toContain("git clone"); });
+  it("leads to the code", () => { expect(html).toContain(`git clone ${REPO} agine`); expect(html.split(`href="${REPO}"`)).toHaveLength(4); });
   it("shows the program line by line", () => { const code = lines(script, "weapon"); expect(code).toHaveLength(5); expect(code[0]).toBe("def weapon(m):"); expect(() => lines(script, "hat")).toThrow(); });
   it("has eight counts for each kind", () => { for (const k of ["humanoid", "quadruped", "weapon", "shield", "item"]) expect(counts(k)).toHaveLength(8); });
 });
