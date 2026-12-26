@@ -1,8 +1,9 @@
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { continueJob, createChange, createJob, jobDir, saveJob, type Image, type JobState, type Tools } from "./job.ts";
+import { continueJob, createChange, createJob, createPresetChange, createPresetJob, isPreset, jobDir, saveJob, type Image, type JobState, type Tools } from "./job.ts";
 import type { Library } from "./library.ts";
-import type { Presets } from "./presets.ts";
+import { presetSources } from "./preset-build.ts";
+import { slugOf, type Presets } from "./presets.ts";
 
 const ENDED = new Set(["done", "done_with_problems"]);
 
@@ -67,6 +68,27 @@ export class Queue {
     return this.add(createChange({ ...o, home: this.home, presetDir: this.presets.dir(m.preset, m.presetVersion), preset: m.preset, script, model: m }));
   }
 
+  createPreset(o: { name: string; description: string; images?: Image[]; requestId?: string }) {
+    const again = this.repeated(o.requestId);
+    if (again) return again;
+    const slug = slugOf(o.name);
+    if (this.presets.has(slug) || this.presetJob(slug)) throw new Error(`There is already a preset called "${o.name.trim()}".`);
+    return this.add(createPresetJob({ ...o, home: this.home, slug, name: o.name.trim().slice(0, 60), version: 1 }));
+  }
+
+  changePreset(o: { slug: string; request: string; images?: Image[]; requestId?: string }) {
+    const again = this.repeated(o.requestId);
+    if (again) return again;
+    if (this.presetJob(o.slug)) throw new Error("A change to this preset is already in progress. Finish or cancel it first.");
+    const { dir, name, about, next } = this.presets.current(o.slug);
+    return this.add(createPresetChange({ ...o, home: this.home, name, version: next, description: about.description, sources: presetSources(dir), workJob: about.workJob, sessionId: about.sessionId, sessionCost: about.sessionCost }));
+  }
+
+  approvePreset(slug: string) { this.noPresetJob(slug); this.presets.approve(slug); this.changed(); }
+  async discardPreset(slug: string) { this.noPresetJob(slug); await this.presets.discard(slug); this.changed(); }
+  private presetJob(slug: string) { return [...this.jobs.values()].find((j) => isPreset(j) && j.preset === slug); }
+  private noPresetJob(slug: string) { if (this.presetJob(slug)) throw new Error("A change to this preset is in progress. Finish or cancel it first."); }
+
   continue(id: string, more: { body?: string } = {}) {
     const job = this.jobs.get(id);
     if (!job || !["paused", "interrupted", "failed", "needs_body"].includes(job.status)) throw new Error("This job cannot be continued.");
@@ -95,8 +117,8 @@ export class Queue {
   private close(job: JobState) { saveJob(this.home, { ...job, filed: true }); this.jobs.delete(job.id); this.steps.delete(job.id); this.changed(); }
 
   private file(job: JobState) {
-    try { this.library.addVersion(job); this.close(job); }
-    catch (e) { this.put({ ...job, status: "failed", message: `The result could not be added to the library: ${(e as Error).message}` }); }
+    try { if (isPreset(job)) this.presets.addDraft(job); else this.library.addVersion(job); this.close(job); }
+    catch (e) { this.put({ ...job, status: "failed", message: `The result could not be kept: ${(e as Error).message}` }); }
   }
 
   private next() {
@@ -113,7 +135,7 @@ export class Queue {
     let end: JobState;
     try {
       end = await continueJob(state, {
-        home: this.home, presetDir: this.presets.dir(state.preset, state.presetVersion), signal,
+        home: this.home, presetDir: isPreset(state) ? this.presets.dir("xyz", 1) : this.presets.dir(state.preset, state.presetVersion), signal,
         onStep: (s) => { this.steps.set(state.id, s); this.changed(); },
         onSave: (j) => { this.jobs.set(j.id, structuredClone(j)); },
       }, this.tools);

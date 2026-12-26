@@ -19,7 +19,7 @@ def weapon(m): ...              # required unless weapon_type is "unarmed"
 def shield(m): ...              # optional
 ```
 
-- `weapon_type`: `one_handed`, `heavy` (two hands), `bow` or `unarmed`. Pick the nearest for anything else.
+- `weapon_type`: `one_handed`, `heavy` (two hands), `bow` or `unarmed`. Pick the nearest for anything else, such as `heavy` for a spear or `one_handed` for a wand, and tell the user in one short sentence: `"weapon_note": "The spear uses the two-handed attack."`
 - `BUILD`, in meters. This is the main tool for silhouette, so use the range:
   `leg` .35-.85, `shoulder_x` .18-.42 (half the shoulder width, at most .75 x arm), `torso` .32-.60, `arm` .42-.70, `hip_x` .08-.19 (half the distance between the legs).
 - `FIT` adjusts the shared animations. Use it to fix collisions before shrinking what was asked for:
@@ -71,6 +71,6 @@ Gear has its own space with the grip at the origin. Draw it upright, grip at z =
   The report says which point of the weapon touches, and where on the body in rest pose. If the point is below the grip, the handle end is the problem: shorten it or flatten the body there. Tilting or shrinking the business end does not help. If the point is above the grip, tilt the weapon or make that end smaller.
 - Gear stays above the floor in the same clips. Two-handed weapons stop at the ground by themselves when they strike; for the rest, use `carry_angle` or shorten the weapon.
 - Both soles touch z = 0 and stay on the floor, clips are complete, colors come from the palette.
-- At most 5,000 triangles with gear. The example uses about 3,500.
+- At most 5,000 triangles with gear.
 
 Then look at the pictures yourself. Passing the checks does not make it a good character.

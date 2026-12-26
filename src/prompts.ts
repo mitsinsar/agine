@@ -51,12 +51,12 @@ ${w.request !== undefined ? changePrompt(w) : pictures(w.images)}
 ${state ?? ""}`.trim();
 }
 
-export function errorPrompt(e: BuildError) {
+export function errorPrompt(e: BuildError, preset = false) {
   return `The build stopped${e.line ? ` at line ${e.line} of character.py` : ""}:
 
-${e.type}: ${e.message}
+${preset ? e.message : `${e.type}: ${e.message}`}
 
-Fix character.py, and look for the same mistake elsewhere in the file.`;
+Fix ${preset ? "the files" : "character.py"}, and look for the same mistake elsewhere.`;
 }
 
 export function reviewPrompt(round: number, problems: { id: string; detail: string }[]) {
@@ -75,9 +75,79 @@ Look for:
 If something is wrong, edit character.py. If ${problems.length ? "the checks above cannot be fixed" : "it is good"}, finish without changing the file and say so in one sentence.`;
 }
 
-export function unchangedPrompt(hasFile: boolean, change = false) {
-  if (change) return "character.py did not change. Make the change the user asked for now. If it cannot be done, leave the file and say why in one or two plain sentences for the user.";
+export function unchangedPrompt(hasFile: boolean, change = false, preset = false) {
+  const what = preset ? "The files" : "character.py";
+  if (change) return `${what} did not change. Make the change the user asked for now. If it cannot be done, leave ${preset ? "them" : "the file"} and say why in one or two plain sentences for the user.`;
   return hasFile
-    ? "character.py did not change, but the problems above are still there. Fix them now. If you leave the file as it is, the job ends with these problems."
-    : "There is no character.py in this folder yet. Write the complete character to character.py now, or the job ends without a character.";
+    ? `${what} did not change, but the problems above are still there. Fix them now. If you leave ${preset ? "them as they are" : "the file as it is"}, the job ends with these problems.`
+    : `There ${preset ? "are no files" : "is no character.py"} in this folder yet. Write ${preset ? "them" : "the complete character to character.py"} now, or the job ends without a ${preset ? "style" : "character"}.`;
+}
+
+const FILES = `Write these five files in this folder:
+
+1. style.json, with exactly these keys:
+   - "palette": 10 to 24 named colors, lowercase names with _, values of six hex digits without #. Name colors by use (skin, cloth_red, wood). Include several skin or creature tones, two or three cloth colors that go together, metals, leather, wood, hair, bone and a near-black "ink". Eight lighter and darker shades of each are made by the app.
+   - "metals": the palette names that shine like metal, or [].
+   - "motion": "stride", "bounce" and "lean", each from 0.7 to 1.3. 1 is normal. This is how the whole cast moves: heavy and slow, or light and springy.
+   - "triangle_budget": the most triangles for one character with gear, from 500 to 20000. The built-in style uses 5000.
+   - "rules": 3 to 8 short sentences, for the user to read, on what makes this look.
+2. parts.py: the shared parts everyone uses. This is what makes the cast look related. Keep the function names and parameters of the built-in head, hand, leg and boot, because the guide and every character count on them, and redesign their shapes for this style. Add more shared parts if the style needs them. The hand must close around a grip at the same place, the flat sole must run from y = -.215 to y = .11 at z = 0, and the neck must meet the head at b["neck_z"].
+3. STYLE.md with two sections, "## Shared parts" (every function in parts.py: how to call it, its size, when not to use it) and "## Style" (do's and don'ts: proportions with BUILD numbers, shapes, level of detail, how to use color, faces). Someone who has never seen a picture must be able to make a character that fits. Do not list the palette; the app adds it.
+4. slim.py: a slim sample character.
+5. stocky.py: a stocky sample character, as different from the first as this world allows, in build, role, colors and weapon.
+
+Both samples follow the rules for characters in reference/GUIDE.md, but with your parts and your palette, and at least one carries a weapon. slim.py also becomes the example that later characters are learned from, so write it cleanly and show every technique.`;
+
+const wish = (w: Wish) => w.description.trim() ? `The style, in the user's own words:
+
+<description>
+${w.description}
+</description>
+` : "The user gave no description, only images. Work out the style from them.\n";
+
+export function presetPrompt(w: Wish) {
+  return `You design the visual style for all characters of one low-poly game, called a preset. Later, other characters are made from it without the style being described again, so it has to carry the whole look.
+
+Start with the built-in style in reference/: read GUIDE.md (the rules for writing a character; only its Shared parts and Style sections and its colors belong to the style), then style.json, STYLE.md, parts.py, slim.py and stocky.py. Look up shapes in reference/agine/mesh.py. They are copies to read.
+
+${wish(w)}${pictures(w.images)}
+Before writing, decide what sets this style apart from the built-in one: head size and shape, faces, hands and feet, how angular or round, how thick or thin, how much detail, the color mood. The difference should be obvious at a glance. Skeleton and animations are shared by all styles and cannot change.
+
+${FILES}
+
+Do not run anything: the app builds both samples when you finish your turn, then sends you the checks and pictures.`;
+}
+
+export function presetChangePrompt(w: Wish) {
+  return `The user has looked at the style and its two samples and wants a change:
+
+<request>
+${w.request}
+</request>
+${pictures(w.images)}
+style.json, parts.py, STYLE.md, slim.py and stocky.py hold the version they are looking at, which may be older than the last one you wrote, so read them again. Make this change in every file it touches, so that later characters follow it too, and leave the rest as it is. The app builds both samples when you finish your turn, then sends you the checks and pictures.`;
+}
+
+export function presetPickUpPrompt(w: Wish, state?: string) {
+  return `You design the visual style for all characters of one low-poly game, called a preset. It is made of five files in this folder: style.json, parts.py, STYLE.md, slim.py and stocky.py. Read them first, then reference/GUIDE.md for the rules for writing a character. Look up shapes in reference/agine/mesh.py.
+
+${w.description.trim() || !w.request ? wish(w) : ""}
+${w.request !== undefined ? presetChangePrompt(w) : `${pictures(w.images)}\n${FILES}`}
+${state ?? ""}`.trim();
+}
+
+export function presetReviewPrompt(round: number, problems: { id: string; detail: string }[]) {
+  return `Round ${round} was built. ${problems.length ? `These checks failed and must be fixed:\n${problems.map((c) => `- ${c.id}: ${c.detail}`).join("\n")}` : "Every check passed."}
+
+Now open the pictures of both samples and judge them honestly:
+- rounds/${round}/slim/still.png and rounds/${round}/slim/motion.png
+- rounds/${round}/stocky/still.png and rounds/${round}/stocky/motion.png
+
+Look for:
+- Style: do they show what the user asked for, obvious at a glance, and not just the built-in style in other colors?
+- Family: would anyone believe both come from the same game?
+- Range: are they clearly different people?
+- Gaps, floating parts, parts poking through each other, faces, hair and hands that look wrong from any side.
+
+If something is wrong, fix it in the file where it belongs: in parts.py or style.json when every character would have it, and keep STYLE.md true. If it is good, finish without changing any file and say in one or two sentences, for the user, what defines this style.`;
 }

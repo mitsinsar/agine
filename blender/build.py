@@ -81,6 +81,7 @@ def build(job, preset_dir):
     _guard(path, lambda: motion.animate(arm, b, getattr(c, "FIT", None), preset.get("motion"), held))
     bpy.context.scene["agine_meta"] = json.dumps({
         "name": c.META["name"].strip(), "tags": c.META["tags"], "weapon_type": c.META["weapon_type"],
+        **({"weapon_note": c.META["weapon_note"].strip()[:200]} if isinstance(c.META.get("weapon_note"), str) and c.META["weapon_note"].strip() else {}),
         "preset": preset["name"], "preset_version": preset["version"], "measure": b})
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(job, "character.blend"))
 

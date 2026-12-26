@@ -4,16 +4,18 @@ import { basename, join } from "node:path";
 import { buildAndInspect, type BuildError } from "./blender.ts";
 import { ClaudeError, runClaude } from "./claude.ts";
 import { KIT } from "./paths.ts";
-import { changePrompt, errorPrompt, firstPrompt, insistPrompt, pickUpPrompt, reviewPrompt, unchangedPrompt } from "./prompts.ts";
+import { buildPreset, PRESET_SOURCES, presetSources, type Sources } from "./preset-build.ts";
+import { changePrompt, errorPrompt, firstPrompt, insistPrompt, pickUpPrompt, presetChangePrompt, presetPickUpPrompt, presetPrompt, presetReviewPrompt, reviewPrompt, unchangedPrompt } from "./prompts.ts";
 
 export type Round = { n: number; seconds: number; failed: { id: string; detail: string }[]; error?: BuildError };
 export type Status = "queued" | "running" | "done" | "done_with_problems" | "failed" | "interrupted" | "paused" | "canceled" | "needs_body";
 export type JobState = {
-  id: string; kind: "create" | "change"; created: string; status: Status;
+  id: string; kind: "create" | "change" | "preset" | "preset_change"; created: string; status: Status;
   /** The job whose folder Claude works in. A conversation can only be resumed from the folder it began in. */
   workJob: string; modelId?: string; requestId?: string;
   description: string; request?: string; fromVersion?: number; images: string[]; body?: string;
-  preset: string; presetVersion: number;
+  /** For a preset job, the preset it makes. */
+  preset: string; presetVersion: number; presetName?: string;
   sessionId?: string; sessionCost: number; costBefore: number;
   rounds: Round[]; bestRound?: number; costUsd: number; seconds: number; message?: string; note?: string;
   /** What a waiting job was before it was continued. */
@@ -30,8 +32,8 @@ type ChangeOptions = Where & {
 };
 export type JobContext = Where & { signal?: AbortSignal; onStep?: (step: string) => void; onSave?: (job: JobState) => void };
 export type JobOptions = CreateOptions & JobContext;
-export type Tools = { claude: typeof runClaude; build: typeof buildAndInspect; maxBuilds: number; maxMs: number };
-const defaults: Tools = { claude: runClaude, build: buildAndInspect, maxBuilds: 6, maxMs: 30 * 60_000 };
+export type Tools = { claude: typeof runClaude; build: typeof buildAndInspect; buildPreset: typeof buildPreset; maxBuilds: number; maxMs: number };
+const defaults: Tools = { claude: runClaude, build: buildAndInspect, buildPreset, maxBuilds: 6, maxMs: 30 * 60_000 };
 
 export const jobDir = (home: string, id: string) => join(home, "jobs", id);
 
@@ -59,8 +61,28 @@ export function createChange(o: ChangeOptions): JobState {
   return job;
 }
 
-function write(o: Where & { preset?: string; images?: Image[]; requestId?: string }, some: Pick<JobState, "id" | "kind" | "workJob" | "description" | "sessionCost" | "costBefore"> & Partial<JobState>) {
-  const preset = JSON.parse(readFileSync(join(o.presetDir, "preset.json"), "utf8"));
+type PresetOptions = { home: string; slug: string; name: string; version: number; description: string; images?: Image[]; requestId?: string };
+/** The first draft of a new preset. */
+export function createPresetJob(o: PresetOptions): JobState {
+  if (!o.description.trim() && !o.images?.length) throw new Error("Describe the style first, or add an image.");
+  const id = jobId(`preset ${o.slug}`);
+  return write({ ...o, preset: o.slug }, { id, kind: "preset", workJob: id, description: o.description, presetName: o.name, presetVersion: o.version, sessionCost: 0, costBefore: 0 });
+}
+
+/** A change to a preset, from the files of the version the owner is looking at. */
+export function createPresetChange(o: PresetOptions & { request: string; sources: Sources; workJob?: string; sessionId?: string; sessionCost?: number }): JobState {
+  if (!o.request.trim() && !o.images?.length) throw new Error("Say what to change first.");
+  const id = jobId(`preset ${o.slug}`), goesOn = o.workJob && existsSync(jobDir(o.home, o.workJob)), session = goesOn ? o.sessionId : undefined;
+  const job = write({ ...o, preset: o.slug }, {
+    id, kind: "preset_change", workJob: goesOn ? o.workJob! : id, description: o.description, request: o.request, presetName: o.name, presetVersion: o.version,
+    ...(session ? { sessionId: session } : {}), sessionCost: session ? o.sessionCost ?? 0 : 0, costBefore: session ? o.sessionCost ?? 0 : 0,
+  });
+  writeFileSync(join(jobDir(o.home, id), "base.json"), JSON.stringify(o.sources));
+  return job;
+}
+
+function write(o: Omit<Where, "presetDir"> & { presetDir?: string } & { preset?: string; images?: Image[]; requestId?: string }, some: Pick<JobState, "id" | "kind" | "workJob" | "description" | "sessionCost" | "costBefore"> & Partial<JobState>) {
+  const presetVersion: number = some.presetVersion ?? JSON.parse(readFileSync(join(o.presetDir!, "preset.json"), "utf8")).version;
   const dir = jobDir(o.home, some.id), work = jobDir(o.home, some.workJob);
   mkdirSync(dir, { recursive: true });
   // a later change adds its images beside the ones that are already there
@@ -69,7 +91,7 @@ function write(o: Where & { preset?: string; images?: Image[]; requestId?: strin
   let n = existsSync(folder) ? readdirSync(folder).length : 0;
   const images = (o.images ?? []).map((im) => { const name = `images/${++n}.${im.type}`; writeFileSync(join(work, name), im.data); return name; });
   const job: JobState = {
-    ...some, status: "queued", created: new Date().toISOString(), images, preset: o.preset ?? basename(o.presetDir), presetVersion: preset.version,
+    ...some, status: "queued", created: new Date().toISOString(), images, preset: o.preset ?? basename(o.presetDir!), presetVersion,
     ...(o.requestId ? { requestId: o.requestId } : {}), rounds: [], costUsd: 0, seconds: 0,
   };
   saveJob(o.home, job);
@@ -83,30 +105,40 @@ export async function runJob(o: JobOptions, overrides: Partial<Tools> = {}): Pro
 
 /** Starts a waiting job, or goes on with one that was interrupted or paused, from what is on disk. */
 export async function continueJob(start: JobState, o: JobContext, overrides: Partial<Tools> = {}): Promise<JobState> {
-  const { claude, build, maxBuilds, maxMs } = { ...defaults, ...overrides };
+  const { claude, build, buildPreset, maxBuilds, maxMs } = { ...defaults, ...overrides };
   const { message: _, resume, ...rest } = structuredClone(start), from = resume ?? start.status, job: JobState = { ...rest, status: "running" };
   const own = jobDir(o.home, job.id), dir = jobDir(o.home, job.workJob), script = join(dir, "character.py"), cannot = join(dir, "cannot.txt");
-  prepare(dir, o.presetDir);
+  const forPreset = isPreset(job), changing = job.kind === "change" || job.kind === "preset_change", thing = forPreset ? "style" : "character";
+  if (forPreset) preparePreset(dir, o.presetDir); else prepare(dir, o.presetDir);
   rmSync(cannot, { force: true });
-  if (job.kind === "change" && from === "queued") copyFileSync(join(own, "base.py"), script);
+  if (changing && from === "queued") {
+    if (forPreset) for (const [f, text] of Object.entries(JSON.parse(readFileSync(join(own, "base.json"), "utf8")) as Sources)) writeFileSync(join(dir, f), text);
+    else copyFileSync(join(own, "base.py"), script);
+  }
 
   const began = Date.now(), before = job.seconds;
   const save = () => { job.seconds = before + Math.round((Date.now() - began) / 1000); saveJob(o.home, job); o.onSave?.(job); };
   const step = (text: string) => { save(); o.onStep?.(text); };
-  const read = (file = script) => existsSync(file) ? readFileSync(file, "utf8") : undefined;
+  const text = (file: string) => existsSync(file) ? readFileSync(file, "utf8") : undefined;
+  /** Everything Claude has written so far, as one text to compare. */
+  const read = () => {
+    if (!forPreset) return text(script);
+    const have = PRESET_SOURCES.filter((f) => existsSync(join(dir, f)));
+    return have.length ? JSON.stringify(Object.fromEntries(have.map((f) => [f, text(join(dir, f))]))) : undefined;
+  };
   const roundDir = (n: number) => join(dir, "rounds", String(n));
   const last = () => job.rounds.at(-1);
 
   const timeUp = AbortSignal.timeout(maxMs);
   const signal = o.signal ? AbortSignal.any([o.signal, timeUp]) : timeUp;
   // what was built last; anything newer in the folder still has to be built
-  let source = last() ? read(join(roundDir(last()!.n), "character.py")) : job.kind === "change" ? read(join(own, "base.py")) : undefined;
+  let source = last() ? text(join(roundDir(last()!.n), forPreset ? "source.json" : "character.py")) : changing ? text(join(own, forPreset ? "base.json" : "base.py")) : undefined;
   let prompt = from === "needs_body" && job.sessionId ? insistPrompt() : nextPrompt(job), reminded = false;
   let written = read() !== source;
   try {
     while (job.rounds.length < maxBuilds) {
       if (!written) {
-        step(job.rounds.length ? "Claude is looking at the result" : job.kind === "change" ? "Claude is changing the character" : "Claude is designing the character");
+        step(job.rounds.length ? "Claude is looking at the result" : `Claude is ${changing ? "changing" : "designing"} the ${thing}`);
         let answer;
         try {
           answer = await claude({ cwd: dir, prompt, sessionId: job.sessionId, signal, onText: (t) => o.onStep?.(`Claude: ${t}`) });
@@ -126,11 +158,11 @@ export async function continueJob(start: JobState, o: JobContext, overrides: Par
 
       const next = read(), latest = last();
       if (next === source) {
-        const reason = read(cannot)?.trim();
+        const reason = text(cannot)?.trim();
         if (reason && !latest) { job.status = "needs_body"; job.message = reason.slice(0, 300); save(); return job; }
         if (reminded || (latest && passed(latest))) break;
         reminded = true;
-        prompt = unchangedPrompt(next !== undefined, !latest && job.request !== undefined);
+        prompt = unchangedPrompt(next !== undefined, !latest && job.request !== undefined, forPreset);
         continue;
       }
       source = next;
@@ -139,7 +171,10 @@ export async function continueJob(start: JobState, o: JobContext, overrides: Par
 
       const n = nextRound(dir), started = Date.now();
       step(`Building and checking, round ${job.rounds.length + 1}`);
-      const result = await build({ jobDir: dir, outDir: roundDir(n), presetDir: o.presetDir, signal });
+      if (forPreset) { mkdirSync(roundDir(n), { recursive: true }); writeFileSync(join(roundDir(n), "source.json"), source); }
+      const result = forPreset
+        ? await buildPreset({ jobDir: dir, outDir: roundDir(n), name: job.presetName!, version: job.presetVersion, signal })
+        : await build({ jobDir: dir, outDir: roundDir(n), presetDir: o.presetDir, signal });
       const problems = result.ok ? result.report.checks.filter((c) => !c.ok && !c.warn_only) : [];
       const round: Round = {
         n, seconds: Math.round((Date.now() - started) / 1000), failed: problems.map(({ id, detail }) => ({ id, detail })),
@@ -165,15 +200,24 @@ export async function continueJob(start: JobState, o: JobContext, overrides: Par
 function nextPrompt(job: JobState) {
   const last = job.rounds.at(-1);
   if (!job.sessionId) return freshPrompt(job);
-  if (last) return last.error ? errorPrompt(last.error) : reviewPrompt(last.n, last.failed);
-  return job.kind === "change" ? changePrompt(job) : freshPrompt(job);
+  if (last) return afterBuild(job, last);
+  return job.kind === "change" ? changePrompt(job) : job.kind === "preset_change" ? presetChangePrompt(job) : freshPrompt(job);
 }
 
 /** The first message of a conversation. With a script already there, Claude goes on from it. */
 function freshPrompt(job: JobState) {
   const last = job.rounds.at(-1);
-  return job.kind === "create" && !last ? firstPrompt(job) : pickUpPrompt(job, last?.error ? errorPrompt(last.error) : last ? reviewPrompt(last.n, last.failed) : undefined);
+  const state = last && afterBuild(job, last);
+  if (isPreset(job)) return job.kind === "preset" && !last ? presetPrompt(job) : presetPickUpPrompt(job, state);
+  return job.kind === "create" && !last ? firstPrompt(job) : pickUpPrompt(job, state);
 }
+
+function afterBuild(job: JobState, r: Round) {
+  if (r.error) return errorPrompt(r.error, isPreset(job));
+  return isPreset(job) ? presetReviewPrompt(r.n, r.failed) : reviewPrompt(r.n, r.failed);
+}
+
+export const isPreset = (job: Pick<JobState, "kind">) => job.kind === "preset" || job.kind === "preset_change";
 
 function nextRound(dir: string) {
   const folder = join(dir, "rounds");
@@ -192,7 +236,7 @@ function settle(job: JobState, message?: string) {
   const round = job.rounds.find((r) => r.n === job.bestRound);
   job.status = !round ? "failed" : passed(round) ? "done" : "done_with_problems";
   if (message) job.message = message;
-  else if (!round) job.message = job.rounds.length || job.kind === "create" ? "No version of the character could be built." : `Nothing was changed. ${job.note ?? ""}`.trim();
+  else if (!round) job.message = job.rounds.length || job.request === undefined ? `No version of the ${isPreset(job) ? "style" : "character"} could be built.` : `Nothing was changed. ${job.note ?? ""}`.trim();
 }
 
 function describe(r: Round) {
@@ -205,6 +249,15 @@ function prepare(dir: string, presetDir: string) {
   const reference = join(dir, "reference");
   mkdirSync(join(reference, "agine"), { recursive: true });
   for (const f of ["GUIDE.md", "example.py", "parts.py"]) cpSync(join(presetDir, f), join(reference, f));
+  for (const f of ["mesh.py", "palette.py", "rig.py"]) cpSync(join(KIT, "agine", f), join(reference, "agine", f));
+}
+
+/** For a preset, Claude reads the built-in one: a complete example of the files to write. */
+function preparePreset(dir: string, presetDir: string) {
+  const reference = join(dir, "reference");
+  mkdirSync(join(reference, "agine"), { recursive: true });
+  cpSync(join(presetDir, "GUIDE.md"), join(reference, "GUIDE.md"));
+  for (const [f, text] of Object.entries(presetSources(presetDir))) writeFileSync(join(reference, f), text);
   for (const f of ["mesh.py", "palette.py", "rig.py"]) cpSync(join(KIT, "agine", f), join(reference, "agine", f));
 }
 
