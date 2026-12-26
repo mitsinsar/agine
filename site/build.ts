@@ -1,5 +1,6 @@
 /** Makes the website in site/dist. With --serve it also shows it at http://127.0.0.1:5293. */
 import { build } from "esbuild";
+import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { extname, join, normalize } from "node:path";
@@ -34,6 +35,9 @@ export async function make(out = OUT) {
   cpSync(from("web/favicon.svg"), join(out, "favicon.svg"));
   writeFileSync(join(out, "index.html"), page({ palette: preset.palette, rules: preset.rules, preset: preset.name, code: lines(readFileSync(from(KNIGHT.script), "utf8"), "weapon"), knight: measure(glb[KNIGHT.id]!) }));
   await build({ entryPoints: [from("site/main.ts"), from("site/style.css")], outdir: out, bundle: true, splitting: true, minify: true, format: "esm", target: "es2022", legalComments: "none", external: ["fonts/*"], chunkNames: "[name]-[hash]", logLevel: "warning" });
+  // a host may keep the old script for hours, and it asks for parts that an update has taken away
+  const html = readFileSync(join(out, "index.html"), "utf8"), mark = (f: string) => createHash("sha256").update(readFileSync(join(out, f))).digest("hex").slice(0, 8);
+  writeFileSync(join(out, "index.html"), html.replace(/"(main\.js|style\.css)"/g, (_, f: string) => `"${f}?v=${mark(f)}"`));
 }
 
 const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".glb": "model/gltf-binary", ".woff2": "font/woff2", ".webp": "image/webp", ".jpg": "image/jpeg", ".svg": "image/svg+xml" };

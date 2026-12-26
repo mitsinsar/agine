@@ -22,7 +22,7 @@ export function open() {
 export function pauseAll(on: boolean) { paused = on; for (const s of stages) { s.still = on; s.wake(); } }
 
 const loop = (time: number) => {
-  const by = Math.min((time - last) / 1000, .1), seen = [...stages].filter((s) => s.seen);
+  const by = Math.min(Math.max(time - last, 0) / 1000, .1), seen = [...stages].filter((s) => s.seen);
   last = time;
   looping = seen.map((s) => s.draw(by) || !s.still).includes(true);
   if (looping) requestAnimationFrame(loop);

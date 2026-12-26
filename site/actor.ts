@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { Figure, type Box, type Paint } from "../web/viewer.ts";
+import { Blend } from "./blend.ts";
 import { assign, clamp, ranks, smooth, walkingSpeed, type Point } from "./flight.ts";
 
 /** How much of a flight the triangles take turns in. The rest of the time each one is in the air. */
@@ -11,7 +12,7 @@ export class Actor {
   /** 1 is a whole figure, 0 is all its triangles lying where they came from. */
   whole = 1;
   offset = 0;
-  private mixer?: THREE.AnimationMixer; private now?: THREE.AnimationAction; private meshes: THREE.Mesh[] = []; private patched = new WeakSet<THREE.Material>();
+  private mixer?: THREE.AnimationMixer; private now?: THREE.AnimationAction; private blend = new Blend<THREE.AnimationAction>(); private meshes: THREE.Mesh[] = []; private patched = new WeakSet<THREE.Material>();
   private rank: number[] = [];
   private uniforms = { uWhole: { value: 1 }, uStage: { value: new THREE.Vector2(1, 1) }, uDepth: { value: 10 }, uGrain: { value: 1.6 }, uReach: { value: .4 }, uInk: { value: new THREE.Color("#17191e") } };
   private sun: THREE.DirectionalLight; private disc: THREE.MeshBasicMaterial;
@@ -29,7 +30,7 @@ export class Actor {
     if (!f.root) return this;
     f.play("");
     this.mixer = new THREE.AnimationMixer(f.root);
-    this.now = undefined;
+    this.now = undefined; this.blend.clear();
     this.meshes = [];
     f.root.updateMatrixWorld(true);
     f.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) this.meshes.push(o as THREE.Mesh); });
@@ -73,18 +74,24 @@ export class Actor {
 
   play(name: string, fade = .25, speed = 1) {
     const clip = this.clips.find((c) => c.name === name), was = this.now;
-    if (!this.mixer || !clip) { was?.fadeOut(fade); this.now = undefined; return 0; }
+    if (!this.mixer || !clip) { this.now = undefined; this.blend.start(undefined, fade); this.weigh(was ? [was] : []); return 0; }
     const next = this.mixer.clipAction(clip);
     next.timeScale = speed;
     if (next === was) return clip.duration / speed;
-    next.reset().setEffectiveWeight(1).play();
-    if (was && fade) next.crossFadeFrom(was, fade); else was?.stop();
+    const before = [...this.blend.shares.keys()];
+    if (!before.includes(next)) next.reset().play();             // one that is still fading out goes on from where it is
     this.now = next;
+    this.blend.start(next, was ? fade : 0);
+    this.weigh(before);
     return clip.duration / speed;
   }
+  private weigh(before: Iterable<THREE.AnimationAction>) {
+    for (const a of before) if (!this.blend.shares.has(a)) a.stop();
+    for (const [a, share] of this.blend.shares) a.setEffectiveWeight(share);
+  }
   /** Stops at one moment of a clip, as a share of its length. */
-  pose(name: string, share = 0) { this.mixer?.stopAllAction(); this.now = undefined; const long = this.play(name, 0); this.mixer?.setTime(long * share); }
-  step(seconds: number) { this.mixer?.update(seconds); }
+  pose(name: string, share = 0) { this.mixer?.stopAllAction(); this.blend.clear(); this.now = undefined; const long = this.play(name, 0); this.mixer?.setTime(long * share); }
+  step(seconds: number) { const before = [...this.blend.shares.keys()]; this.blend.step(seconds); this.weigh(before); this.mixer?.update(seconds); }
 
   edges(on: boolean) { this.figure.showEdges(on); this.figure.root?.traverse((o) => { if (o.userData.of) this.patch((o as THREE.Mesh).material as THREE.Material); }); }
   paint(paint: Paint) { this.figure.repaint(paint); }

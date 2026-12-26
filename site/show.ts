@@ -42,18 +42,19 @@ export async function show() {
 async function hero() {
   const at = $<HTMLElement>(".hero"), spot = $(".spot", at), lines = all<HTMLElement>(".sentences p", at), buttons = all<HTMLButtonElement>(".cast button:not(.pause)", at), pause = $<HTMLButtonElement>(".pause", at);
   const actors = new Map<number, Promise<Actor>>(), get = (i: number) => { let a = actors.get(i); if (!a) { a = new Actor().load(model(MODELS[i]!.id)); a.catch(() => actors.delete(i)); actors.set(i, a); } return a; };
-  let i = 0, actor: Actor | undefined, phase: "in" | "show" | "out" | "wait" = "wait", t = 0, next: number | undefined, hit = false, spun = 0, sway = 0, paused = false;
+  let i = 0, actor: Actor | undefined, phase: "in" | "show" | "out" | "wait" = "wait", t = 0, next: number | undefined, wish: number | undefined, hit = false, back = Infinity, spun = 0, sway = 0, paused = false;
   const say = (n: number) => { lines.forEach((l, k) => { l.classList.toggle("on", k === n); if (k === n) l.removeAttribute("aria-hidden"); else l.setAttribute("aria-hidden", "true"); }); };
   const from = (n: number) => letters(lines[n]!, $("canvas", at).getBoundingClientRect());
   const enter = (a: Actor, n: number, still: boolean) => {
-    i = n; actor = a; hit = false; t = 0; sway = 0;
-    press(buttons, buttons[n]);
+    i = n; actor = a; next = undefined; hit = false; back = Infinity; t = 0; sway = 0;
+    press(buttons, buttons[wish ?? n]);
     paintRoom(at, MODELS[n]!.room);
     say(n);
-    if (still) { a.pose("idle"); a.whole = 1; phase = "show"; return; }
+    if (still) { wish = undefined; press(buttons, buttons[n]); a.pose("idle"); a.whole = 1; phase = "show"; return; }
     a.from(from(n)); a.whole = 0; a.play("walk", 0); phase = "in";
   };
-  const leave = (n: number) => { if (phase === "wait" || (n === i && phase !== "out")) return; next = n; if (phase !== "out") { phase = "out"; t = 0; void get(n); } };
+  // only a whole figure comes apart, so what is chosen earlier waits for that moment
+  const leave = (n: number) => { if (n === (wish ?? next ?? i)) return; wish = n; press(buttons, buttons[n]); void get(n); };
 
   const stage = new Stage(at, (by) => {
     if (!actor) return [];
@@ -61,16 +62,19 @@ async function hero() {
     t += by; sway += by;
     if (phase === "in") {
       // the sentence can be read first, except when it was just written by the last figure
+      if (wish !== undefined) t += by * 1.5;
       actor.whole = clamp((t - .55) / 2.1);
       if (actor.whole === 1) { phase = "show"; t = 0; }
     } else if (phase === "show" && !stage.still) {
-      if (!hit && t > 3.6) { hit = true; const long = actor.play(MODELS[i]!.attack, .2); setTimeout(() => { if (phase === "show") actor!.play("walk", .3); }, Math.max(300, long * 1000 - 250)); }
+      if (!hit && t > 3.6) { hit = true; back = t + Math.max(.3, actor.play(MODELS[i]!.attack, .2) - .3); }
+      if (t > back) { back = Infinity; actor.play("walk", .3); }
       if (t > 7.4) leave((i + 1) % MODELS.length);
+      if (wish === i) wish = undefined;
+      if (wish !== undefined) { next = wish; wish = undefined; phase = "out"; t = 0; actor.from(from(next)); say(-1); paintRoom(at, MODELS[next]!.room); }
     } else if (phase === "out") {
-      if (t - by === 0) { actor.from(from(next!)); say(-1); paintRoom(at, MODELS[next!]!.room); press(buttons, buttons[next!]); }
       actor.whole = clamp(1 - t / 1.7);
       if (t > 1.45) lines[next!]!.classList.add("on");
-      if (t > 1.95) { const n = next!; phase = "wait"; get(n).then((a) => enter(a, n, stage.still), () => enter(actor!, i, false)); }
+      if (t > 1.95) { const n = next = wish ?? next!; wish = undefined; phase = "wait"; get(n).then((a) => enter(a, n, stage.still), () => enter(actor!, i, false)); }
     }
     actor.step(by);
     const box = stage.box(spot);
@@ -98,9 +102,9 @@ function demo() {
   const at = $<HTMLElement>(".demo"), room = $<HTMLElement>(".stage", at), spot = $(".spot", room), name = $<HTMLElement>(".name", room), cards = all<HTMLButtonElement>("[data-model]", at), clips = all<HTMLButtonElement>("[data-clip]", at);
   const edges = $<HTMLInputElement>("#edges"), gear = $<HTMLInputElement>("#gear"), list = $<HTMLElement>(".list", at), reset = $<HTMLButtonElement>(".reset", at), canvas = $("canvas", room);
   const painted = new Map<string, Colors>();
-  let entry: Entry = MODELS[0]!, actor: Actor | undefined, old: Actor | undefined, clip = calm.matches ? "idle" : "walk", turn = .5, ticket = 0, lit: Paint["lit"], info: Facts | undefined;
+  let entry: Entry = MODELS[0]!, actor: Actor | undefined, old: Actor | undefined, clip = calm.matches ? "idle" : "walk", turn = .5, ticket = 0, lit: Paint["lit"], info: Facts | undefined, after: (() => void) | undefined;
   const stage = new Stage(room, (by) => {
-    if (old) { old.whole -= by / .5; if (old.whole <= 0 || stage.still) { old.close(); old = undefined; } }
+    if (old) { old.whole -= by / .5; if (old.whole <= 0 || stage.still) { old.close(); old = undefined; after?.(); after = undefined; } }
     if (actor && !old) { actor.whole = stage.still ? 1 : Math.min(1, actor.whole + by / 1.35); }
     const shown = old ?? actor;
     if (!shown) return [];
@@ -116,16 +120,17 @@ function demo() {
     const mine = ++ticket;
     const a = await new Actor().load(model(m.id));
     if (mine !== ticket) { a.close(); return; }
-    old?.close();
-    old = actor; actor = a; entry = m;
-    if (old) old.from(from(), "#17191e", 3);
-    name.textContent = m.name; name.style.setProperty("--longest", String(Math.max(...m.name.split(" ").map((w) => w.length))));
+    // one that never came on stage is not needed any more
+    if (old) actor?.close(); else old = actor;
+    actor = a; entry = m;
+    // a whole figure turns into the new name. One that is still on its way goes back into its own name first.
+    const title = () => { name.textContent = m.name; name.style.setProperty("--longest", String(Math.max(...m.name.split(" ").map((w) => w.length)))); old?.from(from(), "#17191e", 3); a.from(from(), "#17191e", 3); };
+    if (old && old.whole < 1) after = title; else { after = undefined; title(); }
     $(".made", room).textContent = m.sentence; $(".count span", room).textContent = readable(m.triangles);
     canvas.setAttribute("aria-label", `${m.name} in 3D. Drag or use the arrow keys to turn it.`);
     paintRoom(room, m.room);
     const box = gear.parentElement!; box.hidden = !m.gear; box.lastChild!.textContent = m.gear ?? "";
     a.figure.showGear(gear.checked);
-    a.from(from(), "#17191e", 3);
     a.whole = 0;
     play(clip);
     lit = undefined; colors(); paint(); stage.wake();
