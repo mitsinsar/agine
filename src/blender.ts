@@ -23,20 +23,27 @@ const MARK = "AGINE_ERROR ";
 /** Builds <jobDir>/character.py into outDir, then checks and renders it. Generated code can only touch outDir. */
 export async function buildAndInspect(o: BuildOptions): Promise<BuildResult> {
   mkdirSync(o.outDir, { recursive: true });
+  const kit = realpathSync(KIT), own = join(o.presetDir, "kit"), buildKit = existsSync(own) ? realpathSync(own) : kit;       // an approved preset keeps its own
   const out = realpathSync(o.outDir), preset = realpathSync(o.presetDir), blend = join(out, "character.blend");
   copyFileSync(join(o.jobDir, "character.py"), join(out, "character.py"));
   
   const steps = [
-    { name: "build", args: ["-P", join(KIT, "build.py"), "--", out, preset], makes: blend },
-    { name: "inspect", args: ["--disable-autoexec", "-P", join(KIT, "inspect_blend.py"), "--", blend, out, preset], makes: join(out, "report.json") },
+    { name: "build", kit: buildKit, args: ["-P", join(buildKit, "build.py"), "--", out, preset], makes: blend },
+    { name: "inspect", kit, args: ["--disable-autoexec", "-P", join(kit, "inspect_blend.py"), "--", blend, out, preset], makes: join(out, "report.json") },
   ];
   for (const step of steps) {
     rmSync(step.makes, { force: true, recursive: true });          // also anything the generated code may have put there
-    const error = await blender(step.name, step.args, out, preset, o);
+    const error = await blender(step.name, step.args, out, preset, step.kit, o);
     if (error) return { ok: false, error };
     if (!existsSync(step.makes)) return { ok: false, error: { type: "Crash", message: "Blender stopped before it finished" } };
   }
   return { ok: true, dir: out, report: JSON.parse(readFileSync(join(out, "report.json"), "utf8")) };
+}
+
+/** Writes the files for one engine from <versionDir>/character.blend. */
+export function exportFiles(versionDir: string, out: string, engine: string) {
+  const kit = realpathSync(KIT);
+  return blender("export", ["--disable-autoexec", "-P", join(kit, "export.py"), "--", join(versionDir, "character.blend"), out, engine], out, versionDir, kit, {});
 }
 
 /** Says what to do when Blender is not there. Call it before spending anything on a job. */
@@ -52,12 +59,12 @@ function parse(text: string): BuildError | undefined {
   } catch { /* the script printed something that only looks like an error line */ }
 }
 
-async function blender(step: string, args: string[], out: string, preset: string, o: BuildOptions): Promise<BuildError | undefined> {
+async function blender(step: string, args: string[], out: string, preset: string, kit: string, o: Pick<BuildOptions, "signal" | "timeoutMs">): Promise<BuildError | undefined> {
   let line: string | undefined;
   const temp = join(out, ".tmp"), timeoutMs = o.timeoutMs ?? 120_000;
   mkdirSync(temp, { recursive: true });
   const file = realpathSync(program());
-  const params = { STEP: step, BLENDER: file, HOME: realpathSync(homedir()), JOB: out, KIT: realpathSync(KIT), PRESET: preset };
+  const params = { STEP: step, BLENDER: file, HOME: realpathSync(homedir()), JOB: out, KIT: kit, PRESET: preset };
   try {
     const r = await runProcess("/usr/bin/sandbox-exec", [
       ...Object.entries(params).flatMap(([k, v]) => ["-D", `${k}=${v}`]), "-f", join(ROOT, "src/sandbox.sb"),
