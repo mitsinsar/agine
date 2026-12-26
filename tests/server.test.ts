@@ -205,3 +205,10 @@ test("preset options are checked", async () => {
   expect((await call("POST", "/api/presets", { name: "Odd", description: "x", options: { triangles: 3 } })).status).toBe(400);
   expect((await call("POST", "/api/presets", { name: "Fine", description: "x", options: { head: "large", colors: [{ name: "Sea", value: "#010203" }] } })).json()).toMatchObject({ presetOptions: { head: "large", colors: [{ name: "sea", value: "010203" }] } });
 });
+
+test("items and gear through the web address", async () => {
+  expect((await call("POST", "/api/jobs", { preset: "xyz", description: "a sword", body: "weapon", triangles: 20 })).status).toBe(400);
+  expect((await call("POST", "/api/jobs", { preset: "xyz", description: "a snake", body: "snake" })).status).toBe(400);
+  expect((await call("POST", "/api/jobs", { preset: "xyz", description: "a sword", body: "weapon", triangles: 200, options: { weapon: "heavy" } })).json()).toMatchObject({ body: "weapon", triangles: 200 });
+  expect((await call("POST", "/api/models/nobody/gear", { version: 1, weapon: "none" })).status).toBe(404);
+});

@@ -1,16 +1,19 @@
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { bodiesOf, continueJob, createChange, createJob, createPresetChange, createPresetJob, isPreset, jobDir, passed, saveJob, type Image, type JobState, type Tools } from "./job.ts";
-import type { Library } from "./library.ts";
+import { bodiesOf, continueJob, createChange, createJob, createPresetChange, createGearJob, createPresetJob, isPreset, jobDir, passed, saveJob, type Image, type JobState, type Tools } from "./job.ts";
+import { withGear, type Gear } from "./gear.ts";
+import type { Library, Model } from "./library.ts";
 import { presetSources } from "./preset-build.ts";
 import { isItemKind, type Options, type PresetOptions } from "./options.ts";
 import { slugOf, type Presets } from "./presets.ts";
 
+type Lane = "claude" | "gear";
+const laneOf = (j: JobState): Lane => j.kind === "gear" ? "gear" : "claude";
 const ENDED = new Set(["done", "done_with_problems"]);
 
 function checkBody(body: string | undefined, allowed: string[]) { if (body !== undefined && !isItemKind(body) && !allowed.includes(body)) throw new Error("This preset cannot make that body."); }
 
-/** Runs jobs one at a time. The files on disk are the record, so the app can stop at any moment. */
+/** Runs jobs one at a time, except that new gear, which needs no Claude, does not wait for the others. The files on disk are the record, so the app can stop at any moment. */
 export class Queue {
   private home: string;
   private library: Library;
@@ -19,7 +22,7 @@ export class Queue {
   private jobs = new Map<string, JobState>();
   private steps = new Map<string, { text: string; since: number }>();
   private listeners = new Set<() => void>();
-  private current?: { id: string; stop: AbortController; done: Promise<void> };
+  private running: Partial<Record<Lane, { id: string; stop: AbortController; done: Promise<void> }>> = {};
   private open = false;
 
   constructor(home: string, library: Library, presets: Presets, tools: Partial<Tools> = {}) {
@@ -32,7 +35,7 @@ export class Queue {
       let job: JobState;
       try { job = JSON.parse(readFileSync(join(root, id, "job.json"), "utf8")); } catch { continue; }
       if (!job.kind || job.id !== id || job.filed) continue;                 // made by the command line, or already dealt with
-      if (job.status === "running") saveJob(this.home, job = { ...job, status: "interrupted" });
+      if (job.status === "running") saveJob(this.home, job = { ...job, status: job.kind === "gear" ? "queued" : "interrupted" });
       this.jobs.set(id, job);
       if (ENDED.has(job.status)) this.file(job);
     }
@@ -43,8 +46,9 @@ export class Queue {
   /** Stops the running job in a way that can be continued. */
   async stop() {
     this.open = false;
-    this.current?.stop.abort();
-    await this.current?.done;
+    const all = Object.values(this.running);
+    for (const r of all) r.stop.abort();
+    await Promise.all(all.map((r) => r.done));
   }
 
   on(listener: () => void) { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
@@ -70,7 +74,37 @@ export class Queue {
     if ([...this.jobs.values()].some((j) => j.modelId === m.id)) throw new Error("A change to this model is already in progress. Finish or cancel it first.");
     const script = readFileSync(join(this.library.versionDir(m.id, o.version), "character.py"), "utf8");
     const request = o.request.trim() || !o.triangles ? o.request : `Use about ${o.triangles.toLocaleString("en-US")} triangles.`;
-    return this.add(createChange({ ...o, request, triangles: o.triangles ?? v.target, options: v.options, ...(isItemKind(v.body) ? { body: v.body } : {}), home: this.home, presetDir: this.presets.dir(m.preset, m.presetVersion), preset: m.preset, script, model: m }));
+    return this.add(createChange({ ...o, request, triangles: o.triangles ?? v.target, limit: v.limit, options: v.options, ...(isItemKind(v.body) ? { body: v.body } : {}), home: this.home, presetDir: this.presets.dir(m.preset, m.presetVersion), preset: m.preset, script, model: m }));
+  }
+
+  /** Puts weapons, shields and items from the library into a character's hands, as a new version. */
+  gear(o: { model: string; version: number; weapon?: string; shield?: string; requestId?: string }) {
+    const again = this.repeated(o.requestId);
+    if (again) return again;
+    const m = this.library.get(o.model), v = m.versions.find((v) => v.n === o.version);
+    if (!v) throw new Error(`There is no version ${o.version}.`);
+    if (v.body !== "humanoid") throw new Error("Only human-shaped characters can hold things.");
+    if (!o.weapon && !o.shield) throw new Error("Choose something for the character to hold first.");
+    if ([...this.jobs.values()].some((j) => j.modelId === m.id)) throw new Error("A change to this model is already in progress. Finish or cancel it first.");
+    const weapon = this.take(m, "weapon", o.weapon), shield = this.take(m, "shield", o.shield), presetDir = this.presets.dir(m.preset, m.presetVersion);
+    const usual: number = v.limit ?? v.target ?? JSON.parse(readFileSync(join(presetDir, "preset.json"), "utf8")).triangle_budget;
+    const what = [weapon ? `${weapon.name} in the hand` : weapon === null && "nothing in the hand", shield ? `${shield.name} on the arm` : shield === null && "no shield"].filter(Boolean).join(", ");
+    const { weapon: _, shield: __, ...options } = v.options ?? {};                   // no longer what was chosen when it was made
+    return this.add(createGearJob({
+      home: this.home, presetDir, preset: m.preset, model: m, version: v.n, request: what[0]!.toUpperCase() + what.slice(1), limit: Math.max(usual, v.triangles) + (weapon?.triangles ?? 0) + (shield?.triangles ?? 0),
+      script: withGear(this.library.script(m.id, v.n), { weapon, shield }), ...(Object.keys(options).length ? { options } : {}), ...(o.requestId ? { requestId: o.requestId } : {}),
+    }));
+  }
+
+  private take(who: Model, slot: "weapon" | "shield", id?: string): (Gear & { triangles: number }) | null | undefined {
+    if (!id) return;
+    if (id === "none") return null;
+    const m = this.library.get(id), v = m.versions.find((v) => v.n === m.current)!;
+    if (!isItemKind(v.body) || (v.body === "item" && !v.held)) throw new Error(`${m.name} cannot be held.`);
+    if (slot === "shield" && v.body !== "shield") throw new Error(`${m.name} is not a shield.`);
+    if (slot === "weapon" && v.body === "shield") throw new Error(`${m.name} is a shield, so it goes on the other arm.`);
+    if (m.preset !== who.preset) throw new Error(`${m.name} belongs to another preset.`);
+    return { name: m.name, script: this.library.script(id, v.n), triangles: v.triangles, ...(v.weapon ? { type: v.weapon } : {}) };
   }
 
   createPreset(o: { name: string; description: string; images?: Image[]; options?: PresetOptions; requestId?: string }) {
@@ -106,7 +140,8 @@ export class Queue {
   async cancel(id: string) {
     const job = this.jobs.get(id);
     if (!job) return;
-    if (this.current?.id === id) { this.current.stop.abort(); await this.current.done; }
+    const running = Object.values(this.running).find((r) => r.id === id);
+    if (running) { running.stop.abort(); await running.done; }
     if (this.jobs.has(id)) this.close({ ...this.jobs.get(id)!, status: "canceled" });
     this.next();
   }
@@ -139,7 +174,7 @@ export class Queue {
   private close(job: JobState) { saveJob(this.home, { ...job, filed: true }); this.jobs.delete(job.id); this.steps.delete(job.id); this.changed(); }
 
   private file(job: JobState) {
-    try { if (isPreset(job)) this.presets.addDraft(job); else this.library.addVersion(job); this.close(job); }
+    try { if (isPreset(job)) this.presets.addDraft(job); else this.library.addVersion(job); this.close(job); if (job.kind === "gear") rmSync(jobDir(this.home, job.id), { recursive: true, force: true }); }
     catch (e) {
       const kept: JobState = { ...job, status: "failed", message: `The result could not be kept: ${(e as Error).message}` };
       this.jobs.set(job.id, kept);
@@ -149,12 +184,16 @@ export class Queue {
   }
 
   private next() {
-    if (!this.open || this.current || this.held) return;
-    const waiting = this.list().filter((j) => j.status === "queued"), job = waiting.find((j) => j.resume) ?? waiting[0];
+    for (const lane of ["claude", "gear"] as const) this.nextIn(lane);
+  }
+
+  private nextIn(lane: Lane) {
+    if (!this.open || this.running[lane] || (lane === "claude" && this.held)) return;
+    const waiting = this.list().filter((j) => j.status === "queued" && laneOf(j) === lane), job = waiting.find((j) => j.resume) ?? waiting[0];
     if (!job) return;
     const { step: _, ...state } = job, stop = new AbortController();
     this.jobs.set(job.id, { ...state, status: "running" });
-    this.current = { id: job.id, stop, done: this.run(state, stop.signal) };
+    this.running[lane] = { id: job.id, stop, done: this.run(state, stop.signal) };
     this.changed();
   }
 
@@ -172,7 +211,7 @@ export class Queue {
     }
     this.steps.delete(state.id);
     this.jobs.set(state.id, end);
-    this.current = undefined;
+    delete this.running[laneOf(state)];
     if (ENDED.has(end.status)) this.file(end); else this.changed();
     this.next();
   }

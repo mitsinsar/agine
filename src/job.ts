@@ -11,12 +11,14 @@ import { changePrompt, errorPrompt, firstPrompt, insistPrompt, pickUpPrompt, pre
 export type Round = { n: number; seconds: number; failed: { id: string; detail: string }[]; /** Not what was asked for, but no reason to fail. */ notes?: string[]; error?: BuildError };
 export type Status = "queued" | "running" | "done" | "done_with_problems" | "failed" | "interrupted" | "paused" | "canceled" | "needs_body";
 export type JobState = {
-  id: string; kind: "create" | "change" | "preset" | "preset_change"; created: string; status: Status;
+  id: string; kind: "create" | "change" | "preset" | "preset_change" | "gear"; created: string; status: Status;
   /** The job whose folder Claude works in. A conversation can only be resumed from the folder it began in. */
   workJob: string; modelId?: string; requestId?: string;
   description: string; request?: string; fromVersion?: number; images: string[]; body?: string; bodies?: string[];
   /** How many triangles the owner chose, and the other choices. */
   triangles?: number; options?: Options;
+  /** The most it may have when the owner chose no number: what its gear needs is on top of the usual. */
+  limit?: number;
   /** For a preset job, the preset it makes. */
   preset: string; presetVersion: number; presetName?: string; presetOptions?: PresetOptions;
   sessionId?: string; sessionCost: number; costBefore: number;
@@ -32,7 +34,7 @@ export type Image = { type: "png" | "jpg" | "webp" | "gif"; data: Buffer };
 type Where = { presetDir: string; home: string };
 type CreateOptions = Where & { description: string; preset?: string; images?: Image[]; body?: string; triangles?: number; options?: Options; requestId?: string };
 type ChangeOptions = Where & {
-  request: string; script: string; version: number; preset?: string; /** Only for a weapon, shield or item. */ body?: string; images?: Image[]; triangles?: number; options?: Options; requestId?: string;
+  request: string; script: string; version: number; preset?: string; /** Only for a weapon, shield or item. */ body?: string; images?: Image[]; triangles?: number; limit?: number; options?: Options; requestId?: string;
   model: { id: string; workJob: string; sessionId?: string; sessionCost?: number; description: string };
 };
 export type JobContext = Where & { signal?: AbortSignal; onStep?: (step: string) => void; onSave?: (job: JobState) => void };
@@ -61,10 +63,41 @@ export function createChange(o: ChangeOptions): JobState {
   if (!o.request.trim() && !o.images?.length) throw new Error("Say what to change first.");
   const { id: modelId, workJob, sessionId, sessionCost = 0, description } = o.model;
   const job = write(o, {
-    id: jobId(o.request || "from-images"), kind: "change", modelId, workJob, description, request: o.request, fromVersion: o.version, ...(o.body ? { body: o.body } : {}), ...chosen(o),
+    id: jobId(o.request || "from-images"), kind: "change", modelId, workJob, description, request: o.request, fromVersion: o.version, ...(o.body ? { body: o.body } : {}), ...chosen(o), ...(o.limit && !o.triangles ? { limit: o.limit } : {}),
     ...(sessionId ? { sessionId } : {}), sessionCost, costBefore: sessionId ? sessionCost : 0,
   });
   writeFileSync(join(jobDir(o.home, job.id), "base.py"), o.script);
+  return job;
+}
+
+/** New gear for a finished character. The app does it alone, in a folder of its own, so Claude's conversation is not touched. */
+export function createGearJob(o: Where & { preset: string; script: string; request: string; version: number; limit: number; options?: Options; requestId?: string; model: { id: string; description: string; sessionCost?: number } }): JobState {
+  const id = jobId("gear");
+  const job = write(o, { id, kind: "gear", workJob: id, modelId: o.model.id, description: o.model.description, request: o.request, fromVersion: o.version, limit: o.limit, ...(o.options ? { options: o.options } : {}), sessionCost: o.model.sessionCost ?? 0, costBefore: 0 });
+  writeFileSync(join(jobDir(o.home, id), "character.py"), o.script);
+  return job;
+}
+
+async function runGear(start: JobState, o: JobContext, build: Tools["build"]): Promise<JobState> {
+  const { message: _, resume: __, ...rest } = structuredClone(start), job: JobState = { ...rest, status: "running", rounds: [] }, dir = jobDir(o.home, job.id), began = Date.now();
+  delete job.bestRound;
+  saveJob(o.home, job);
+  o.onSave?.(job);
+  o.onStep?.("Building and checking");
+  try {
+    const r = await build({ jobDir: dir, outDir: join(dir, "rounds/1"), presetDir: tunePreset(o.presetDir, join(dir, "preset"), undefined, undefined, job.limit), ...(o.signal ? { signal: o.signal } : {}) });
+    if (r.ok) {
+      const failed = r.report.checks.filter((c) => !c.ok && !c.warn_only).map(({ id, detail }) => ({ id, detail })), round: Round = { n: 1, seconds: Math.round((Date.now() - began) / 1000), failed };
+      Object.assign(job, { rounds: [round], bestRound: 1, status: failed.length ? "done_with_problems" : "done" });
+    } else {
+      const color = /unknown color '([^']+)'/.exec(r.error.message)?.[1];
+      Object.assign(job, { status: "failed", message: color ? `It uses the color "${color.replaceAll("_", " ")}", which version ${job.presetVersion} of the preset does not have.` : `The character could not be built with it: ${r.error.message}` });
+    }
+  } catch (e) { Object.assign(job, o.signal?.aborted ? { status: "interrupted" } : { status: "failed", message: (e as Error).message }); }
+  if (o.signal?.aborted) job.status = "interrupted";
+  job.seconds = Math.round((Date.now() - began) / 1000);
+  saveJob(o.home, job);
+  o.onSave?.(job);
   return job;
 }
 
@@ -113,13 +146,14 @@ export async function runJob(o: JobOptions, overrides: Partial<Tools> = {}): Pro
 /** Starts a waiting job, or goes on with one that was interrupted or paused, from what is on disk. */
 export async function continueJob(start: JobState, o: JobContext, overrides: Partial<Tools> = {}): Promise<JobState> {
   const { claude, build, buildPreset, maxBuilds, maxMs } = { ...defaults, ...overrides };
+  if (start.kind === "gear") return runGear(start, o, build);
   const { message: _, resume, ...rest } = structuredClone(start), from = resume ?? start.status, job: JobState = { ...rest, status: "running" };
   if (from === "failed") job.maxBuilds = job.rounds.length + maxBuilds;
   const own = jobDir(o.home, job.id), dir = jobDir(o.home, job.workJob), item = isItemKind(job.body), script = join(dir, scriptName(item)), cannot = join(dir, "cannot.txt");
   if (!isPreset(job)) job.bodies = bodiesOf(o.presetDir);
   const forPreset = isPreset(job), changing = job.kind === "change" || job.kind === "preset_change", thing = forPreset ? "style" : item ? job.body! : "character";
-  if (forPreset) preparePreset(dir, o.presetDir); else if (item) prepareItem(dir, o.presetDir, job.triangles); else prepare(dir, o.presetDir, job.triangles);
-  const presetDir = forPreset ? o.presetDir : tunePreset(o.presetDir, join(dir, "preset"), job.triangles, job.options?.motion, item);
+  if (forPreset) preparePreset(dir, o.presetDir); else if (item) prepareItem(dir, o.presetDir, job.triangles); else prepare(dir, o.presetDir, job.triangles ?? job.limit);
+  const presetDir = forPreset ? o.presetDir : tunePreset(o.presetDir, join(dir, "preset"), job.triangles, job.options?.motion, item ? itemBudget(o.presetDir) : job.limit);
   rmSync(cannot, { force: true });
   if (changing && from === "queued") {
     if (forPreset) for (const [f, text] of Object.entries(JSON.parse(readFileSync(join(own, "base.json"), "utf8")) as Sources)) writeFileSync(join(dir, f), text);
@@ -279,12 +313,12 @@ export function wishProblems(o: Options | undefined, r: Report, body?: string): 
 }
 
 /** The preset with the owner's numbers in it, so that also a preset with older build code follows them. */
-export function tunePreset(presetDir: string, to: string, triangles?: number, motion?: Partial<Motion>, item = false) {
+export function tunePreset(presetDir: string, to: string, triangles?: number, motion?: Partial<Motion>, limit?: number) {
   rmSync(to, { recursive: true, force: true });
-  if (!triangles && !motion && !item) return presetDir;
+  if (!triangles && !motion && !limit) return presetDir;
   cpSync(presetDir, to, { recursive: true, filter: (f) => !["samples", "images", "__pycache__"].includes(basename(f)) });
   const file = join(to, "preset.json"), p = JSON.parse(readFileSync(file, "utf8"));
-  writeFileSync(file, JSON.stringify({ ...p, ...(item ? { triangle_budget: p.item_triangle_budget ?? DEFAULT_ITEM_TRIANGLES } : {}), ...(triangles ? { triangle_budget: triangles, triangle_target: triangles } : {}), motion: { ...p.motion, ...motion } }, null, 2));
+  writeFileSync(file, JSON.stringify({ ...p, ...(limit ? { triangle_budget: limit } : {}), ...(triangles ? { triangle_budget: triangles, triangle_target: triangles } : {}), motion: { ...p.motion, ...motion } }, null, 2));
   return to;
 }
 
@@ -299,11 +333,13 @@ function prepare(dir: string, presetDir: string, triangles?: number) {
   for (const f of ["mesh.py", "palette.py", "rig.py"]) cpSync(join(KIT, "agine", f), join(reference, "agine", f));
 }
 
+const itemBudget = (presetDir: string): number => JSON.parse(readFileSync(join(presetDir, "preset.json"), "utf8")).item_triangle_budget ?? DEFAULT_ITEM_TRIANGLES;
+
 /** The same for a weapon, shield or item. Its guide is always the app's newest, with the preset's style and colors in it. */
 function prepareItem(dir: string, presetDir: string, triangles?: number) {
   const reference = join(dir, "reference"), p = JSON.parse(readFileSync(join(presetDir, "preset.json"), "utf8"));
   mkdirSync(join(reference, "agine"), { recursive: true });
-  const guide = joinGuide(p.name, { ...p, triangle_budget: triangles ?? p.item_triangle_budget ?? DEFAULT_ITEM_TRIANGLES }, readFileSync(join(presetDir, "STYLE.md"), "utf8"), "ITEM.md");
+  const guide = joinGuide(p.name, { ...p, triangle_budget: triangles ?? itemBudget(presetDir) }, readFileSync(join(presetDir, "STYLE.md"), "utf8"), "ITEM.md");
   writeFileSync(join(reference, "ITEM.md"), guide);
   cpSync(join(ROOT, "presets/base/item.py"), join(reference, "item.py"));
   for (const f of ["mesh.py", "palette.py"]) cpSync(join(KIT, "agine", f), join(reference, "agine", f));

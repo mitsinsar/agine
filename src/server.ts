@@ -89,6 +89,12 @@ export async function startServer(o: AppOptions): Promise<App> {
         await ready();
         return queue.change(change);
       }
+      if (method === "POST" && sub === "gear") {
+        library.get(id);
+        const gear = { model: id, version: Number(body.version), ...optional(body, "weapon"), ...optional(body, "shield"), ...optional(body, "requestId") };
+        await ready();
+        return queue.gear(gear);
+      }
       if (method === "POST" && sub === "versions" && Number.isInteger(n)) {
         if (action === "save") return library.save(id, n);
         if (action === "restore") return library.restore(id, n);
