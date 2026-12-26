@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { BuildResult, Report } from "../src/blender.ts";
 import { createChange, createJob, jobDir, saveJob, type JobState } from "../src/job.ts";
 import { ROOT } from "../src/paths.ts";
+import type { PresetBuild } from "../src/preset-build.ts";
 
 export const xyz = join(ROOT, "presets/xyz");
 export const report = (more = {}): Report => ({
@@ -37,4 +38,13 @@ export function finishedChange(home: string, modelId: string, workJob: string, n
   fillRound(join(jobDir(home, workJob), "rounds", String(n)), r);
   saveJob(home, job);
   return job;
+}
+
+/** Stands in for the preset build: a complete preset folder and both samples. */
+export async function fakePresetBuild(o: PresetBuild): Promise<BuildResult> {
+  mkdirSync(join(o.outDir, "preset"), { recursive: true });
+  for (const f of ["GUIDE.md", "parts.py", "example.py", "stocky.py", "STYLE.md"]) writeFileSync(join(o.outDir, "preset", f), f);
+  writeFileSync(join(o.outDir, "preset/preset.json"), JSON.stringify({ name: o.name, version: o.version, palette: { a: "FFFFFF" }, metals: [], motion: {}, triangle_budget: 3000, rules: ["r"], bodies: ["humanoid"] }));
+  for (const s of ["slim", "stocky"]) fillRound(join(o.outDir, s));
+  return { ok: true, dir: "", report: report() };
 }

@@ -24,7 +24,7 @@ export function LibraryPage({ state }: { state: State }) {
   );
   const used = (key: "body" | "weapon", words: Record<string, string>) => [...new Set(models.map((m) => m[key]))].filter(Boolean).map((v): [string, string] => [v, say(words, v)]);
 
-  if (!models.length && !jobs.length) return (
+  if (!models.length && !making.length) return (
     <section className="empty">
       <h1>Your library is empty</h1>
       <p>Describe a character, add reference images, or both. It takes a few minutes, and arrives ready to walk, run and attack.</p>

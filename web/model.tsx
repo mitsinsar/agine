@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import type { Model, Version } from "../src/library.ts";
 import { refreshNow, send, type State } from "./api.ts";
 import { Confirm, Images, JobStatus, jobPicture, plainImages, useAction } from "./parts.tsx";
-import { Viewer } from "./viewer.ts";
-import { BODIES, CLIPS, minutes, say, WEAPONS } from "./words.ts";
+import { Stage } from "./stage.tsx";
+import { BODIES, minutes, say, WEAPONS } from "./words.ts";
 
 export function ModelPage({ state, id }: { state: State; id: string }) {
   const model = state.models.find((m) => m.id === id), making = state.jobs.find((j) => j.id === id), seen = useRef(false);
@@ -30,7 +30,7 @@ function Finished({ state, model }: { state: State; model: Model }) {
   const preset = state.presets.find((p) => p.slug === model.preset);
   return (
     <div className="model">
-      <Stage model={model} v={v} />
+      <Stage name={model.name} weapon={model.weapon} src={`/files/models/${model.id}/${v.n}/character.glb`} />
       <div className="side">
         <Title model={model} />
         <p className="hint">{preset?.name ?? model.preset}, {say(BODIES, model.body).toLowerCase()}{model.weapon && `, ${say(WEAPONS, model.weapon).toLowerCase()}`}{v.weaponNote && `. ${v.weaponNote}`}</p>
@@ -73,30 +73,6 @@ function Finished({ state, model }: { state: State; model: Model }) {
         <p>{model.versions.length === 1 ? "The model moves" : `The model and its ${model.versions.length} versions move`} to the Trash.{job && " The change in progress is canceled."}</p></Confirm>}
       {asking === "discard" && <Confirm title={`Discard version ${v.n}?`} action="Move to Trash" onClose={() => setAsking(undefined)} onDo={async () => { await send("POST", `${path}/versions/${v.n}/discard`); await refreshNow(); }}>
         <p>{model.versions.length === 1 ? "It is the only version, so the whole model moves to the Trash." : "It moves to the Trash. The other versions stay."}</p></Confirm>}
-    </div>
-  );
-}
-
-function Stage({ model, v }: { model: Model; v: Version }) {
-  const canvas = useRef<HTMLCanvasElement>(null), viewer = useRef<Viewer>(undefined), own = model.weapon ? `attack_${model.weapon}` : "";
-  const [clips, setClips] = useState<string[]>([]), [clip, setClip] = useState("idle"), [gear, setGear] = useState(true), [error, setError] = useState("");
-  useEffect(() => { const x = viewer.current = new Viewer(canvas.current!); return () => x.close(); }, []);
-  useEffect(() => {
-    setError("");
-    viewer.current!.load(`/files/models/${model.id}/${v.n}/character.glb`).then((c) => { if (c) setClips(c); }, () => setError("The model could not be shown. Its file may be missing."));
-  }, [model.id, v.n]);
-  const play = (c: string) => { setClip(c); viewer.current!.play(c); };
-  const rest = clips.filter((c) => c.startsWith("attack_") && c !== own), main = ["idle", "walk", "run", ...clips.filter((c) => !["idle", "walk", "run"].includes(c) && !rest.includes(c))].filter((c) => clips.includes(c));
-  return (
-    <div className="stage">
-      <canvas ref={canvas} tabIndex={0} aria-label={`${model.name} in 3D. Drag or use the arrow keys to turn, hold Command and scroll to zoom.`} />
-      {error && <p className="problem" role="alert">{error}</p>}
-      <div className="controls">
-        {main.map((c) => <button key={c} aria-pressed={clip === c} onClick={() => play(c)}>{c === own ? "Attack" : say(CLIPS, c)}</button>)}
-        {rest.length > 0 && <select aria-label="Other attacks" value={rest.includes(clip) ? clip : ""} onChange={(e) => play(e.target.value)}><option value="" disabled>Other attacks</option>{rest.map((c) => <option key={c} value={c}>{say(CLIPS, c)}</option>)}</select>}
-        <button aria-pressed={clip === "still"} onClick={() => play("still")}>Still</button>
-        {model.weapon && <label className="check"><input type="checkbox" checked={gear} onChange={(e) => { setGear(e.target.checked); viewer.current!.showGear(e.target.checked); }} /> Weapon and shield</label>}
-      </div>
     </div>
   );
 }

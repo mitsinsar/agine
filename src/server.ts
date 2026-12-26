@@ -4,9 +4,10 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { basename, join } from "node:path";
 import { ENGINES, exportVersion, type Engine, type Exported } from "./export.ts";
-import { jobDir, type Image, type Tools } from "./job.ts";
+import { isPreset, jobDir, type Image, type Tools } from "./job.ts";
 import { Library, moveToTrash, type Trash } from "./library.ts";
 import { ROOT } from "./paths.ts";
+import { SAMPLES } from "./preset-build.ts";
 import { Presets } from "./presets.ts";
 import { runProcess } from "./process.ts";
 import { Queue } from "./queue.ts";
@@ -32,7 +33,7 @@ export async function startServer(o: AppOptions): Promise<App> {
   const { home, exporter = exportVersion, setup = setupProblems } = o;
   const show = o.show ?? (async (path) => { await runProcess("/usr/bin/open", ["-R", path]); });
   mkdirSync(home, { recursive: true });
-  const library = new Library(home, o.trash ?? moveToTrash), presets = new Presets(home), queue = new Queue(home, library, presets, o.tools);
+  const library = new Library(home, o.trash ?? moveToTrash), presets = new Presets(home, o.trash ?? moveToTrash), queue = new Queue(home, library, presets, o.tools);
   presets.seed();
   const page = await bundle(), settingsFile = join(home, "settings.json");
   const settings = (): { engine: Engine } => { try { return { engine: "unity", ...JSON.parse(readFileSync(settingsFile, "utf8")) }; } catch { return { engine: "unity" }; } };
@@ -58,6 +59,18 @@ export async function startServer(o: AppOptions): Promise<App> {
     }
     if (kind === "jobs" && method === "POST" && sub === "continue") { await ready(); queue.continue(id, optional(body, "body")); return {}; }
     if (kind === "jobs" && method === "DELETE" && id) { await queue.cancel(id); return {}; }
+    if (kind === "presets" && method === "POST") {
+      const wish = { images: images(body.images), ...optional(body, "requestId") };
+      if (!id) {
+        const made = { name: text(body.name ?? "", "name", 60), description: text(body.description ?? "", "description", 20_000), ...wish };
+        await ready();
+        return queue.createPreset(made);
+      }
+      if (!presets.has(id)) throw missing();
+      if (sub === "change") { const request = text(body.request ?? "", "request", 20_000); await ready(); return queue.changePreset({ slug: id, request, ...wish }); }
+      if (sub === "approve") { queue.approvePreset(id); return {}; }
+      if (sub === "discard") { await queue.discardPreset(id); return {}; }
+    }
     if (kind === "models" && id) {
       if (method === "PATCH") {
         const tags = body.tags;
@@ -92,15 +105,16 @@ export async function startServer(o: AppOptions): Promise<App> {
   }
 
   function file(path: string[], res: ServerResponse) {
-    const [kind, id = "", n = "", name = ""] = path;
-    let at: string | undefined, type = FILES[name], download: string | undefined;
+    const [kind, id = "", n = "", name = "", picture = ""] = path;
+    let at: string | undefined, type = FILES[kind === "presets" ? picture : name], download: string | undefined;
     if (kind === "models" && type && /^\d+$/.test(n)) {
       at = join(library.versionDir(id, Number(n)), name);
       if (name.endsWith(".blend")) download = `${library.get(id).name}.blend`;
     }
+    if (kind === "presets" && type && /^(\d+|draft)$/.test(n) && SAMPLES.some((s) => s === name)) try { at = join(presets.dir(id, n === "draft" ? n : Number(n)), "samples", name, picture); } catch { throw missing(); }
     if (kind === "jobs") {                                                    // the newest picture of a running job
       const job = queue.get(id), round = job?.rounds.findLast((r) => !r.error);
-      if (job && round) { at = join(jobDir(home, job.workJob), "rounds", String(round.n), "thumb.png"); type = "image/png"; }
+      if (job && round) { at = join(jobDir(home, job.workJob), "rounds", String(round.n), isPreset(job) ? "slim" : "", "thumb.png"); type = "image/png"; }
       else if (job?.images[0]) { at = join(jobDir(home, job.workJob), job.images[0]); type = `image/${job.images[0].endsWith("jpg") ? "jpeg" : job.images[0].split(".").pop()}`; }
     }
     if (kind === "exports") { at = exports.get(`${id}/${n}/${name}`); type = "application/zip"; download = at && basename(at); }

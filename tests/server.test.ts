@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import type { ClaudeOptions } from "../src/claude.ts";
 import { startServer, type App } from "../src/server.ts";
-import { fakeBuild } from "./helpers.ts";
+import { fakeBuild, fakePresetBuild } from "./helpers.ts";
 
 let home: string, app: App, problems: string[], shown: string[], prompts: string[];
 const PNG = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.alloc(20)]).toString("base64");
@@ -13,14 +13,15 @@ async function claude(o: ClaudeOptions) {
   prompts.push(o.prompt);
   o.signal!.throwIfAborted();
   if (/\nhang\n/.test(o.prompt)) await new Promise((_, no) => o.signal!.addEventListener("abort", () => no(o.signal!.reason)));
-  if (!o.prompt.includes("was built")) writeFileSync(join(o.cwd, "character.py"), `# ${Math.random()}`);
+  if (!o.prompt.includes("was built") && o.prompt.includes("style.json")) for (const f of ["style.json", "parts.py", "STYLE.md", "slim.py", "stocky.py"]) writeFileSync(join(o.cwd, f), `${Math.random()}`);
+  else if (!o.prompt.includes("was built")) writeFileSync(join(o.cwd, "character.py"), `# ${Math.random()}`);
   return { sessionId: "s-1", text: "ok", costUsd: 1 };
 }
 beforeEach(async () => {
   home = realpathSync(mkdtempSync(join(tmpdir(), "agine-")));
   problems = []; shown = []; prompts = [];
   app = await startServer({
-    home, port: 0, tools: { claude, build: fakeBuild }, trash: async (p) => rmSync(p, { recursive: true }), setup: async () => problems, show: async (p) => { shown.push(p); },
+    home, port: 0, tools: { claude, build: fakeBuild, buildPreset: fakePresetBuild }, trash: async (p) => rmSync(p, { recursive: true }), setup: async () => problems, show: async (p) => { shown.push(p); },
     exporter: async (dir, engine) => { const zip = join(dir, `${engine}.zip`); writeFileSync(zip, "PK"); return { folder: dir, zip }; },
   });
 });
@@ -152,4 +153,33 @@ test("closing keeps the running job for later", async () => {
   await app.close();
   expect(existsSync(join(home, "jobs", id))).toBe(true);
   expect(JSON.parse(readFileSync(join(home, "jobs", id, "job.json"), "utf8")).status).toBe("interrupted");
+});
+
+test("a preset is made, looked at, changed, approved and used", async () => {
+  const find = async () => (await state()).presets.find((p: { slug: string }) => p.slug === "dark-sea"), idle = () => until(async () => !(await state()).jobs.length);
+  await call("POST", "/api/presets", { name: "Dark Sea", description: "gloomy pirates", images: [PNG] });
+  await idle();
+  expect(await find()).toMatchObject({ name: "Dark Sea", draft: { version: 1 } });
+  const glb = await call("GET", "/files/presets/dark-sea/draft/slim/character.glb");
+  expect(glb).toMatchObject({ status: 200, type: "model/gltf-binary" });
+  for (const bad of ["dark-sea/2/slim/character.glb", "dark-sea/draft/..%2F..%2F/character.glb", "dark-sea/draft/slim/about.json", "..%2Fjobs/draft/slim/character.glb"]) expect((await call("GET", `/files/presets/${bad}`)).status, bad).toBe(404);
+  expect((await call("POST", "/api/jobs", { preset: "dark-sea", description: "x" })).status).toBe(400);
+  expect((await call("POST", "/api/presets/dark-sea/change", { request: "bigger hats" })).status).toBe(200);
+  await idle();
+  expect((await find()).draft.request).toBe("bigger hats");
+  expect((await call("POST", "/api/presets/dark-sea/approve", {})).status).toBe(200);
+  expect(await find()).toMatchObject({ approved: { version: 1 } });
+  expect((await call("GET", "/files/presets/dark-sea/1/stocky/thumb.png")).type).toBe("image/png");
+  expect((await call("POST", "/api/jobs", { preset: "dark-sea", description: "x" })).status).toBe(200);
+});
+
+test("a preset draft can be discarded, and problems are explained", async () => {
+  await call("POST", "/api/presets", { name: "Dark Sea", description: "gloomy" });
+  await until(async () => !(await state()).jobs.length);
+  expect((await call("POST", "/api/presets", { name: "dark sea", description: "x" })).json().error).toMatch(/already/);
+  expect((await call("POST", "/api/presets/dark-sea/discard", {})).status).toBe(200);
+  expect((await state()).presets).toHaveLength(1);
+  expect((await call("POST", "/api/presets/nope/approve", {})).status).toBe(404);
+  problems.push("Blender is missing.");
+  expect((await call("POST", "/api/presets", { name: "A", description: "x" })).status).toBe(409);
 });
