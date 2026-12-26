@@ -30,6 +30,7 @@ def setup(scene):
     background = world.node_tree.nodes["Background"]
     background.inputs[0].default_value, background.inputs[1].default_value = (.55, .60, .68, 1), .7
     scene.render.engine = "BLENDER_EEVEE"
+    if os.environ.get("GALLIUM_DRIVER") == "llvmpipe": scene.eevee.taa_render_samples = 1      # no graphics card: the usual 64 would take minutes
     scene.view_settings.view_transform = "Standard"
     scene.render.image_settings.file_format = "PNG"
     return cam, lights

@@ -50,11 +50,6 @@ jobs:
           if ($LASTEXITCODE) { throw 'Mesa could not be unpacked' }
           foreach ($f in 'opengl32.dll', 'libgallium_wgl.dll') { Get-Content "$env:RUNNER_TEMP\mesa\x64\$f" -Encoding Byte -ReadCount 0 | Set-Content "$to\Blender 5.2\$f" -Encoding Byte }
           "$to\Blender 5.2" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
-      - name: Which driver draws
-        if: matrix.part == 'kit'
-        shell: bash
-        run: |
-          for d in "" llvmpipe softpipe; do echo "== '$d'"; GALLIUM_DRIVER=$d timeout 60 blender -b --factory-startup -E BLENDER_EEVEE --python-expr "import bpy,gpu; bpy.context.scene.render.resolution_x=bpy.context.scene.render.resolution_y=64; bpy.context.scene.render.filepath='//x.png'; bpy.ops.render.render(); print('DREW', gpu.platform.renderer_get(), gpu.platform.version_get())" 2>&1 | tail -8; echo "code ${PIPESTATUS[0]}"; done
       - run: npm ci
         if: matrix.part != 'kit'
       - name: Test the app
