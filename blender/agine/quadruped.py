@@ -162,8 +162,11 @@ BITE = [
     (33, "smooth", _key((0, -.05, -.08), -3, 5, -2, 3, 0, (-.13, .10, 10), (0, 0, 4), 4)),
     (38, "smooth", _READY)]
 
-def attack_bite(p, m):
+def attack_bite(p, m, room=1):
+    """room: 1 for a long-legged animal, less when the body is long and close to the floor, so it dips and tilts less."""
     k = _keyed(BITE, p * CLIPS["attack_bite"])
+    down = lambda angle: angle * room if angle > 0 else angle
+    k.update(move=(k["move"][0], k["move"][1], k["move"][2] * room), body=down(k["body"]), neck=down(k["neck"]), head=down(k["head"]))
     out = dict(move=k["move"], hips=rx(k["body"]), neck=rx(k["neck"]) @ rz(.4 * k["shake"]), head=rx(k["head"]) @ rz(.6 * k["shake"]) @ ry(.5 * k["shake"]), jaw=rx(k["jaw"]), **_tail(k["tail"], 0))
     for end in ("front", "back"):
         for S, d in (("L", .02), ("R", -.02)): out[end + S] = (0, k[end][0] + d, *k[end][1:])
@@ -173,9 +176,10 @@ POSES = dict(idle=idle, walk=walk, run=run, attack_bite=attack_bite)
 
 def animate(armature, b, fit=None, motion=None, weapon=None):
     m, fit = _style(motion), _fit(fit, FIT, FIT_DEFAULT)
+    room = min(1, 1.35 * b["leg"] / b["length"]) ** 1.5
     def frames(clip):
         def solved(p, drop):
-            P = POSES[clip](p, m)
+            P = attack_bite(p, m, room) if clip == "attack_bite" else POSES[clip](p, m)
             P["move"] = (P["move"][0], P["move"][1], P["move"][2] - drop)
             return solve(b, P, fit)
         return lowered(CLIPS[clip], solved)

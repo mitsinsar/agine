@@ -127,7 +127,9 @@ export function presetPrompt(w: Wish) {
 Start with the built-in style in reference/: read GUIDE.md (the rules for writing a character; only its Shared parts and Style sections and its colors belong to the style), then style.json, STYLE.md, parts.py, slim.py and stocky.py. Look up shapes in reference/agine/mesh.py. They are copies to read.
 
 ${wish(w)}${pictures(w.images)}
-Before writing, decide what sets this style apart from the built-in one: head size and shape, faces, hands and feet, how angular or round, how thick or thin, how much detail, the color mood. The difference should be obvious at a glance. Skeleton and animations are shared by all styles and cannot change.
+Before writing, decide what sets this style apart from the built-in one: head size and shape, faces, hands and feet, how angular or round, how thick or thin, how much detail, the color mood. The difference should be obvious at a glance. Skeleton and animations are shared by all styles and cannot change. Settle this in a few sentences, not in code.
+
+Write the files one at a time, in this order, each as soon as you know what goes in it, and do not work out the next ones first. The first build does not have to be perfect: you will see pictures of it and can improve every file then.
 
 ${FILES}
 

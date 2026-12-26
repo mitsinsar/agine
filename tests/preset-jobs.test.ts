@@ -7,6 +7,7 @@ import { ClaudeError, type ClaudeOptions } from "../src/claude.ts";
 import { Library } from "../src/library.ts";
 import type { PresetBuild } from "../src/preset-build.ts";
 import { Presets } from "../src/presets.ts";
+import { presetPrompt } from "../src/prompts.ts";
 import { Queue } from "../src/queue.ts";
 import { fakeBuild, fillRound, report } from "./helpers.ts";
 
@@ -145,4 +146,10 @@ test("one change at a time, and no approval while it runs", async () => {
   await idle();
   queue.approvePreset("dark-sea");
   expect(presets.latest("dark-sea").version).toBe(1);
+});
+
+test("the style is written file by file, so progress shows and the first pictures come soon", () => {
+  const p = presetPrompt({ description: "gloomy", images: [] } as never);
+  expect(p).toMatch(/Write the files one at a time, in this order/);
+  expect(p).toMatch(/do not work out the next ones first/);
 });

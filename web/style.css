@@ -30,7 +30,7 @@ button.danger { color: var(--bad); }
 input:not([type=checkbox]), textarea { width: 100%; padding: 8px 12px; }
 input:not([type=checkbox]) { min-height: 36px; }
 textarea { resize: vertical; }
-::placeholder { color: var(--soft); opacity: 1; }
+::placeholder { color: light-dark(#6f7782, #a3abb5); opacity: 1; }
 :focus-visible { outline: 2px solid var(--main); outline-offset: 2px; }
 
 header { display: flex; align-items: center; gap: 24px; padding: 12px 24px; background: var(--panel); border-bottom: 1px solid var(--line); }

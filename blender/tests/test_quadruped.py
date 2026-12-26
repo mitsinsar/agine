@@ -7,6 +7,7 @@ from agine import motion, quadruped
 ANIMALS = {
     "wolf": dict(leg=.55, length=.72, hip_x=.12, neck=.22, neck_angle=35, head=.30, tail=.42, tail_angle=-25),
     "badger": dict(leg=.30, length=.80, hip_x=.16, neck=.10, neck_angle=5, head=.24, tail=.15, tail_angle=0),
+    "boar": dict(leg=.45, length=1.05, hip_x=.20, neck=.12, neck_angle=10, head=.50, tail=.15, tail_angle=-55),
     "horse": dict(leg=.95, length=1.05, hip_x=.17, neck=.55, neck_angle=50, head=.48, tail=.5, tail_angle=-60),
     "foal": dict(leg=.95, length=.86, hip_x=.10, neck=.60, neck_angle=75, head=.30, tail=.2, tail_angle=40),
 }
@@ -75,6 +76,18 @@ class QuadrupedTest(unittest.TestCase):
                     pose = p.at(clip, f)
                     for bone, s in LEGS:
                         self.assertGreater(min(v.z for v in p.sole(pose, bone, s)), -.005, f"{name} {clip} {f} {bone}")
+
+    def test_the_bite_keeps_heavy_animals_off_the_floor(self):
+        for name in ANIMALS:
+            p = Posed(name); L, h = p.b["leg"], p.b["head"]
+            chin = Vector((0, p.b["nose_y"], p.b["head_at"][1] - .3 * h))
+            low = {}
+            for f in range(quadruped.CLIPS["attack_bite"] + 1):
+                pose = p.at("attack_bite", f)
+                here = {"chin": (pose["head"] @ p.rest["head"].inverted() @ chin).z, **{f"elbow {S}": pose[f"forearm.{S}"].translation.z / L for S in "LR"}}
+                for k, v in here.items(): low[k] = min(low.get(k, 9), v)
+            with self.subTest(name):
+                self.assertGreater(low["chin"], .03); self.assertGreater(min(low["elbow L"], low["elbow R"]), .27)
 
     def test_knees_bend_forward_and_elbows_back(self):
         p = Posed("wolf")

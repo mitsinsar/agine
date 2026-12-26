@@ -42,7 +42,7 @@ class AnimalTest(JobCase):
         for want, change, says in (
                 ("floor", ("T(x, y + (b[\"heel\"] - b[\"toe\"]) / 2, .035)", "T(x, y + (b[\"heel\"] - b[\"toe\"]) / 2, .005)"), "below the floor"),
                 ("floor", ("(b[\"front_paw\"], paw), (b[\"back_paw\"], foot)", "(b[\"back_paw\"], foot),"), "front foot floats"),
-                ("loose_parts", ("T(0, hy - h, hz - .008)", "T(0, hy - h - .2, hz - .008)"), "head")):
+                ("loose_parts", ("T(0, hy - h, hz + .008)", "T(0, hy - h - .2, hz + .008)"), "head")):
             with self.subTest(says):
                 bpy.ops.wm.read_factory_settings(use_empty=True)
                 self.assertIn(change[0], WOLF)
